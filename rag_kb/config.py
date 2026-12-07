@@ -1,0 +1,31 @@
+"""Configuration via environment variables (see .env.example)."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+# Embedding backend: "hf" (sentence-transformers, default) or "hashing"
+# (stateless scikit-learn HashingVectorizer fallback, no model download).
+EMBEDDING_BACKEND = os.environ.get("RAG_KB_EMBEDDING", "hf")
+EMBEDDING_MODEL = os.environ.get(
+    "RAG_KB_MODEL", "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+)
+
+INDEX_DIR = Path(
+    os.environ.get("RAG_KB_INDEX_DIR", PROJECT_ROOT / "index" / "chroma")
+)
+COLLECTION_NAME = os.environ.get("RAG_KB_COLLECTION", "rag_kb")
+DEFAULT_DATA_DIR = PROJECT_ROOT / "data"
+
+CHUNK_SIZE = int(os.environ.get("RAG_KB_CHUNK_SIZE", "500"))
+CHUNK_OVERLAP = int(os.environ.get("RAG_KB_CHUNK_OVERLAP", "50"))
+TOP_K = int(os.environ.get("RAG_KB_TOP_K", "4"))
+
+LLM_MODEL = os.environ.get("RAG_KB_LLM_MODEL", "gpt-4o-mini")
+
+
+def has_openai_key() -> bool:
+    return bool(os.environ.get("OPENAI_API_KEY"))

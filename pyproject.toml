@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rag-knowledge-base"
+version = "0.1.0"
+description = "A minimal, runnable RAG knowledge base built on LangChain 1.x"
+requires-python = ">=3.11"
+
+[tool.setuptools.packages.find]
+include = ["rag_kb*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "integration: tests that download and load the real embedding model",
+]
