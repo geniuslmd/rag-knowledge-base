@@ -1,6 +1,7 @@
 """The hashing backend must give identical rankings on every rebuild, and
 must see CJK text as more than one token."""
 
+import os
 import subprocess
 import sys
 
@@ -20,14 +21,15 @@ QUESTIONS = [
 RANK_SCRIPT = """
 import sys
 from pathlib import Path
-from rag_kb import config, ingest
-from rag_kb.store import load_store, retrieve
-index = Path(sys.argv[1])
-ingest.build_index(config.DEFAULT_DATA_DIR, index, backend="hashing")
-store = load_store(index)
-for q in sys.argv[2:]:
-    print([d.id for d in retrieve(store, q, 4)])
+from tests.test_determinism import rankings
+print(rankings(Path(sys.argv[1])))
 """
+
+
+def rankings(index_dir):
+    ingest.build_index(config.DEFAULT_DATA_DIR, index_dir, backend="hashing")
+    store = load_store(index_dir)
+    return [[d.id for d in retrieve(store, q, 4)] for q in QUESTIONS]
 
 
 def test_cjk_query_uses_many_features():
@@ -35,15 +37,16 @@ def test_cjk_query_uses_many_features():
     assert np.count_nonzero(vec) > 10
 
 
-def test_rankings_are_identical_across_rebuilds_in_fresh_processes(tmp_path):
-    runs = [
-        subprocess.run(
-            [sys.executable, "-c", RANK_SCRIPT, str(tmp_path / f"index{i}"), *QUESTIONS],
-            capture_output=True, text=True, check=True,
-        ).stdout
-        for i in range(3)
-    ]
-    assert runs[0].strip() and runs[0] == runs[1] == runs[2]
+def test_rankings_are_identical_across_rebuilds(tmp_path):
+    first = rankings(tmp_path / "index0")
+    assert rankings(tmp_path / "index1") == first
+    # A fresh process with a different hash seed must agree too.
+    fresh = subprocess.run(
+        [sys.executable, "-c", RANK_SCRIPT, str(tmp_path / "index2")],
+        capture_output=True, text=True, check=True, cwd=config.PROJECT_ROOT,
+        env={**os.environ, "PYTHONHASHSEED": "12345"},
+    ).stdout
+    assert fresh.strip() == str(first)
 
 
 def test_ties_are_broken_by_chunk_id(hashing_backend, tmp_path):
