@@ -24,7 +24,8 @@ def test_evaluate_cli_honors_index_dir(hashing_backend, tiny_corpus, tmp_path, m
     index_dir = _build(tiny_corpus, tmp_path)
     questions = tmp_path / "questions.json"
     questions.write_text(
-        json.dumps([{"question": "passengers between cities", "expected_sources": ["trains.md"]}]),
+        json.dumps([{"question": "passengers between cities", "source": "trains.md",
+                     "passages": ["passengers between cities"]}]),
         encoding="utf-8",
     )
     argv = ["evaluate", "--questions", str(questions), "-k", "1", "--index-dir", str(index_dir)]
