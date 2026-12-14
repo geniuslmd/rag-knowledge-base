@@ -45,9 +45,16 @@ def get_embeddings(backend: str | None = None, model: str | None = None) -> Embe
     if backend == "hf":
         from langchain_huggingface import HuggingFaceEmbeddings
 
-        return HuggingFaceEmbeddings(
+        embeddings = HuggingFaceEmbeddings(
             model_name=model or config.EMBEDDING_MODEL,
             model_kwargs={"device": "cpu"},
             encode_kwargs={"normalize_embeddings": True},
         )
+        window = embeddings._client.max_seq_length
+        if config.CHUNK_TOKENS > window:
+            raise ValueError(
+                f"RAG_KB_CHUNK_TOKENS={config.CHUNK_TOKENS} exceeds the model's "
+                f"max_seq_length={window}; longer chunks would be truncated."
+            )
+        return embeddings
     raise ValueError(f"Unknown embedding backend: {backend!r} (use 'hf' or 'hashing')")

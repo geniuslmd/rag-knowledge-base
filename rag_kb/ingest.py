@@ -26,9 +26,8 @@ from pathlib import Path
 from chromadb.api.shared_system_client import SharedSystemClient
 from langchain_chroma import Chroma
 from langchain_core.documents import Document
-from langchain_text_splitters import RecursiveCharacterTextSplitter
-
 from . import config
+from .chunking import make_chunker
 from .embeddings import get_embeddings
 from .store import MARKER
 
@@ -68,17 +67,23 @@ def load_documents(data_dir: Path) -> list[Document]:
 
 
 def split_documents(docs: list[Document]) -> list[Document]:
-    splitter = RecursiveCharacterTextSplitter(
-        chunk_size=config.CHUNK_SIZE,
-        chunk_overlap=config.CHUNK_OVERLAP,
+    """Split into chunks that fit the embedding model (see chunking.py).
+
+    Chunk sizes are counted with EMBEDDING_MODEL's tokenizer for every
+    backend, so the hf and hashing backends index identical chunks.
+    """
+    split = make_chunker(
+        config.EMBEDDING_MODEL, config.CHUNK_TOKENS, config.CHUNK_OVERLAP_SENTENCES
     )
-    chunks = splitter.split_documents(docs)
-    # Record a per-source chunk number for citations.
+    chunks: list[Document] = []
     counters: dict[str, int] = {}
-    for chunk in chunks:
-        source = chunk.metadata.get("source", "?")
-        counters[source] = counters.get(source, 0) + 1
-        chunk.metadata["chunk"] = counters[source]
+    for doc in docs:
+        for text in split(doc.page_content):
+            source = doc.metadata.get("source", "?")
+            # Per-source chunk number for citations.
+            counters[source] = counters.get(source, 0) + 1
+            metadata = {**doc.metadata, "chunk": counters[source]}
+            chunks.append(Document(page_content=text, metadata=metadata))
     return chunks
 
 

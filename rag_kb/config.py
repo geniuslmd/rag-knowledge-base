@@ -30,8 +30,12 @@ INDEX_DIR = Path(
 COLLECTION_NAME = os.environ.get("RAG_KB_COLLECTION", "rag_kb")
 DEFAULT_DATA_DIR = PROJECT_ROOT / "data"
 
-CHUNK_SIZE = int(os.environ.get("RAG_KB_CHUNK_SIZE", "500"))
-CHUNK_OVERLAP = int(os.environ.get("RAG_KB_CHUNK_OVERLAP", "50"))
+# Chunk budget in tokens of EMBEDDING_MODEL's tokenizer, special tokens
+# included. Must not exceed the model's max_seq_length (128 for the default
+# model); longer input would be silently truncated by the model.
+CHUNK_TOKENS = int(os.environ.get("RAG_KB_CHUNK_TOKENS", "128"))
+# Whole sentences repeated from the end of the previous chunk.
+CHUNK_OVERLAP_SENTENCES = int(os.environ.get("RAG_KB_CHUNK_OVERLAP_SENTENCES", "1"))
 TOP_K = int(os.environ.get("RAG_KB_TOP_K", "4"))
 
 LLM_MODEL = os.environ.get("RAG_KB_LLM_MODEL", "gpt-4o-mini")
