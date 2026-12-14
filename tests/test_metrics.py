@@ -5,7 +5,9 @@ import pytest
 
 from rag_kb import ingest
 from rag_kb.evaluate import (
+    SPLITS,
     detect_language,
+    is_glossed,
     random_recall,
     random_reciprocal_rank,
     recall_at_k,
@@ -78,7 +80,51 @@ def test_run_eval_reports_random_baseline_and_cross_lingual_count(
     first = result["rows"][0]
     assert first["retrieved"] == ["trains.md#1"] and first["recall"] == 1.0
     assert first["random_recall"] == pytest.approx(0.5)
-    assert result["summary"]["cross-lingual"]["n"] == 1
+    assert result["summary"]["cross-lingual clean"]["n"] == 1
+    assert result["pairs"]["ja->en"]["n"] == 1
+
+
+def test_glossed_cross_lingual_questions_are_scored_separately(
+    hashing_backend, tiny_corpus, tmp_path
+):
+    ingest.build_index(tiny_corpus, tmp_path / "index")
+    questions = _questions(tmp_path, [
+        {"question": "猫（cats）はよく眠りますか？", "source": "cats.md",
+         "passages": ["sleeping many hours a day"], "gloss": True},
+        {"question": "猫はよく眠りますか？", "source": "cats.md",
+         "passages": ["sleeping many hours a day"]},
+        {"question": "Do cats sleep a lot?", "source": "cats.md",
+         "passages": ["sleeping many hours a day"]},
+    ])
+    summary = run_eval(questions, k=1, index_dir=tmp_path / "index")["summary"]
+    assert [summary[s]["n"] for s in SPLITS] == [3, 1, 1, 1]
+
+
+def test_same_language_question_tagged_as_glossed_is_an_error(
+    hashing_backend, tiny_corpus, tmp_path
+):
+    ingest.build_index(tiny_corpus, tmp_path / "index")
+    questions = _questions(tmp_path, [
+        {"question": "Do cats sleep?", "source": "cats.md",
+         "passages": ["sleeping many hours a day"], "gloss": True},
+    ])
+    with pytest.raises(ValueError, match="tagged as glossed"):
+        run_eval(questions, k=1, index_dir=tmp_path / "index")
+
+
+@pytest.mark.parametrize(
+    ("question", "document", "glossed"),
+    [
+        ("LangGraph 中的检查点（checkpointer）有什么作用？", "A checkpointer saves state.", True),
+        ("检查点有什么作用？", "A checkpointer saves state.", False),
+        ("How does BM25 work?", "BM25 はこれを改良したもので", True),
+        ("What is Obon?", "お盆の時期には帰省する人が多く", False),
+        ("日本人冬天为什么喜欢去泡温泉？", "温泉で体を温める人も多い季節です。", False),
+        ("Do cats sleep?", "Cats sleep.", False),
+    ],
+)
+def test_is_glossed(question, document, glossed):
+    assert is_glossed(question, document) is glossed
 
 
 def test_run_eval_rejects_a_passage_no_chunk_contains(hashing_backend, tiny_corpus, tmp_path):

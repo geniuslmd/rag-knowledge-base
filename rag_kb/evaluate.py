@@ -5,7 +5,9 @@ Each eval item names its source document and one or more short
 to a passage if it comes from that source and contains the passage
 (whitespace ignored), so the labels survive re-chunking. Per question:
 
-- Recall@k: share of the question's passages found in the top-k chunks.
+- Recall@k: share of the question's passages found in the top-k chunks
+  (a few questions have passages in different chunks, so this is not
+  just a hit rate).
 - RR@k: 1 / rank of the first relevant chunk in the top k (0 if none);
   MRR@k is its mean.
 
@@ -15,8 +17,15 @@ number of chunks and of relevant chunks per question. A passage that no
 chunk contains (a typo, or a passage cut in two by the chunker) is an
 error, not a silent zero.
 
+Scores are split into same-language questions, clean cross-lingual
+questions, and "glossed" cross-lingual questions, which quote a term from
+the document verbatim (e.g. a Chinese question with "(checkpointer)" for
+an English document) and so can be matched lexically. Glosses are tagged
+in the data (``"gloss": true``); ``is_glossed`` is the rule they follow.
+
 Usage:
-    python -m rag_kb.evaluate [--questions eval/questions.json] [-k 4] [--index-dir DIR]
+    python -m rag_kb.evaluate [--questions eval/questions.json] [-k 4]
+                              [--index-dir DIR] [--retriever dense|bm25|hybrid]
 """
 
 from __future__ import annotations
@@ -25,6 +34,7 @@ import argparse
 import json
 import re
 import sys
+from collections import defaultdict
 from math import comb
 from pathlib import Path
 
@@ -35,8 +45,12 @@ from .store import Index, load_index
 
 DEFAULT_QUESTIONS = PROJECT_ROOT / "eval" / "questions.json"
 
-_KANA = re.compile(r"[぀-ヿ]")
-_HAN = re.compile(r"[㐀-䶿一-鿿]")
+_KANA = re.compile(r"[\u3040-\u30ff]")
+_HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]")
+_LATIN_TERM = re.compile(r"[A-Za-z][A-Za-z0-9_@-]{2,}")
+_CJK_TERM = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]{2,}")
+_PAREN_TERM = re.compile(r"[（(]([^）)]+)[）)]")
+SPLITS = ("all", "same-language", "cross-lingual clean", "cross-lingual glossed")
 
 
 def detect_language(text: str) -> str:
@@ -46,6 +60,29 @@ def detect_language(text: str) -> str:
     if _HAN.search(text):
         return "zh"
     return "en"
+
+
+def is_glossed(question: str, document: str) -> bool:
+    """Does a cross-lingual question quote a term of the document verbatim?
+
+    True if it contains a Latin-script term (3+ characters) that appears as
+    a word in the document, if an English question contains a CJK term from
+    the document, or if a Chinese/Japanese question about a document in the
+    other of the two languages contains a parenthesised term from it. Shared
+    Han characters between Chinese and Japanese are not counted as glosses.
+    """
+    q_lang, d_lang = detect_language(question), detect_language(document)
+    if q_lang == d_lang:
+        return False
+    lowered = document.lower()
+    for term in _LATIN_TERM.findall(question):
+        if re.search(rf"(?<![a-z0-9]){re.escape(term.lower())}(?![a-z0-9])", lowered):
+            return True
+    if q_lang == "en":
+        return any(term in document for term in _CJK_TERM.findall(question))
+    if d_lang != "en":
+        return any(term in document for term in _PAREN_TERM.findall(question))
+    return False
 
 
 def squash(text: str) -> str:
@@ -141,6 +178,10 @@ def _run(index: Index, questions_path: Path, k: int, retriever: str) -> dict:
                 "question": item["question"],
                 "q_lang": detect_language(item["question"]),
                 "doc_lang": doc_language[item["source"]],
+                "gloss": bool(item.get("gloss", False)),
+                # Passages that no single chunk contains together.
+                "multi_chunk": len(relevant_sets) > 1
+                and not set.intersection(*relevant_sets),
                 "recall": recall_at_k(retrieved, relevant_sets),
                 "rr": reciprocal_rank(retrieved, relevant),
                 "random_recall": random_recall(n_chunks, k, relevant_sets),
@@ -150,31 +191,36 @@ def _run(index: Index, questions_path: Path, k: int, retriever: str) -> dict:
         )
     for row in rows:
         row["cross_lingual"] = row["q_lang"] != row["doc_lang"]
-    groups = {
-        "all": rows,
-        "same-language": [r for r in rows if not r["cross_lingual"]],
-        "cross-lingual": [r for r in rows if r["cross_lingual"]],
-    }
-    summary = {
-        name: {
-            "n": len(group),
-            **{
-                metric: _mean([r[metric] for r in group])
-                for metric in ("recall", "rr", "random_recall", "random_rr")
-            },
-        }
-        for name, group in groups.items()
-    }
+        if row["gloss"] and not row["cross_lingual"]:
+            raise EvalDataError(f"Same-language question tagged as glossed: {row['question']!r}")
+        row["split"] = (
+            "same-language" if not row["cross_lingual"]
+            else "cross-lingual glossed" if row["gloss"] else "cross-lingual clean"
+        )
+    groups = {name: [r for r in rows if name == "all" or r["split"] == name] for name in SPLITS}
+    pairs = defaultdict(list)
+    for row in rows:
+        pairs[f"{row['q_lang']}->{row['doc_lang']}"].append(row)
     return {
         "n": len(rows),
         "k": k,
+        "retriever": retriever,
         "n_chunks": n_chunks,
         "n_documents": len(doc_language),
-        "n_cross_lingual": summary["cross-lingual"]["n"],
-        "recall_at_k": summary["all"]["recall"],
-        "mrr": summary["all"]["rr"],
-        "summary": summary,
+        "n_cross_lingual": sum(r["cross_lingual"] for r in rows),
+        "n_multi_chunk": sum(r["multi_chunk"] for r in rows),
+        "recall_at_k": _mean([r["recall"] for r in rows]),
+        "mrr": _mean([r["rr"] for r in rows]),
+        "summary": {name: _summarise(group) for name, group in groups.items()},
+        "pairs": {name: _summarise(group) for name, group in sorted(pairs.items())},
         "rows": rows,
+    }
+
+
+def _summarise(group: list[dict]) -> dict:
+    return {
+        "n": len(group),
+        **{m: _mean([r[m] for r in group]) for m in ("recall", "rr", "random_recall", "random_rr")},
     }
 
 
@@ -184,6 +230,7 @@ def main() -> None:
     parser.add_argument("-k", type=positive_int, default=4)
     parser.add_argument("--index-dir", type=Path, default=None)
     parser.add_argument("--retriever", choices=RETRIEVERS, default="dense")
+    parser.add_argument("-v", "--verbose", action="store_true", help="print every question")
     args = parser.parse_args()
     try:
         result = run_eval(
@@ -192,21 +239,31 @@ def main() -> None:
     except RagKbError as exc:
         sys.exit(f"error: {exc}")
     k = result["k"]
-    for row in result["rows"]:
-        print(
-            f"R@{k}={row['recall']:.2f} RR={row['rr']:.2f} "
-            f"(random {row['random_recall']:.2f}/{row['random_rr']:.2f}) "
-            f"[{row['q_lang']}->{row['doc_lang']}] {row['question']}\n"
-            f"    -> {row['retrieved']}"
-        )
+    if args.verbose:
+        for row in result["rows"]:
+            print(
+                f"R@{k}={row['recall']:.2f} RR={row['rr']:.2f} "
+                f"(random {row['random_recall']:.2f}/{row['random_rr']:.2f}) "
+                f"[{row['q_lang']}->{row['doc_lang']}{', gloss' if row['gloss'] else ''}] "
+                f"{row['question']}\n    -> {row['retrieved']}"
+            )
+        print()
     print(
-        f"\n{result['n']} questions ({result['n_cross_lingual']} cross-lingual), "
-        f"{result['n_chunks']} chunks from {result['n_documents']} documents, k={k}"
+        f"retriever={result['retriever']}, k={k}: {result['n']} questions "
+        f"({result['n_cross_lingual']} cross-lingual, "
+        f"{result['n_multi_chunk']} with passages in different chunks), "
+        f"{result['n_chunks']} chunks from {result['n_documents']} documents"
     )
-    print(f"{'subset':<15}{'n':>4}  {'Recall@' + str(k):>15}  {'MRR@' + str(k):>15}")
-    for name, s in result["summary"].items():
+    _print_table(result["summary"], k)
+    print()
+    _print_table(result["pairs"], k)
+
+
+def _print_table(summary: dict, k: int) -> None:
+    print(f"{'subset':<23}{'n':>4}  {'Recall@' + str(k):>15}  {'MRR@' + str(k):>15}")
+    for name, s in summary.items():
         print(
-            f"{name:<15}{s['n']:>4}  "
+            f"{name:<23}{s['n']:>4}  "
             f"{s['recall']:.3f} (rnd {s['random_recall']:.3f})  "
             f"{s['rr']:.3f} (rnd {s['random_rr']:.3f})"
         )

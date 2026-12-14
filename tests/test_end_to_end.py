@@ -4,10 +4,12 @@ They use the hashing backend (no model weights), so they are fast and run
 offline once the tokenizer is cached.
 """
 
+import json
+
 import pytest
 
 from rag_kb import config, ingest
-from rag_kb.evaluate import DEFAULT_QUESTIONS, run_eval
+from rag_kb.evaluate import DEFAULT_QUESTIONS, is_glossed, run_eval
 from rag_kb.query import ask
 from rag_kb.errors import ConfigError, IndexNotFoundError
 from rag_kb.store import read_marker
@@ -60,10 +62,28 @@ def bundled_hashing_eval(tmp_path_factory):
 def test_bundled_eval_runs_on_every_question(bundled_hashing_eval):
     result = bundled_hashing_eval
     # run_eval raises if any expected passage is missing from every chunk.
-    assert result["n"] == len(result["rows"]) == 42
+    assert result["n"] == len(result["rows"]) == 53
     assert result["n_documents"] == 9
+    assert result["n_multi_chunk"] >= 3
     assert {r["q_lang"] for r in result["rows"]} == {"en", "zh", "ja"}
     assert {r["doc_lang"] for r in result["rows"]} == {"en", "zh", "ja"}
+
+
+def test_bundled_eval_covers_every_split_and_language_pair(bundled_hashing_eval):
+    summary = bundled_hashing_eval["summary"]
+    assert summary["cross-lingual clean"]["n"] >= 12
+    assert summary["cross-lingual glossed"]["n"] >= 8
+    assert sum(summary[s]["n"] for s in summary if s != "all") == summary["all"]["n"]
+    pairs = bundled_hashing_eval["pairs"]
+    assert len(pairs) == 9 and all(p["n"] >= 3 for p in pairs.values())
+
+
+def test_bundled_gloss_tags_follow_the_rule():
+    items = json.loads(DEFAULT_QUESTIONS.read_text(encoding="utf-8"))
+    docs = {p.name: p.read_text(encoding="utf-8") for p in config.DEFAULT_DATA_DIR.glob("*.md")}
+    wrong = [i["question"] for i in items
+             if bool(i.get("gloss")) != is_glossed(i["question"], docs[i["source"]])]
+    assert wrong == []
 
 
 def test_bundled_eval_separates_retrieval_from_random(bundled_hashing_eval):

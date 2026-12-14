@@ -30,7 +30,7 @@ from rag_kb.query import ask
 QUESTIONS = [
     "What are the three stages of a RAG pipeline?",
     "LangGraph 中的检查点（checkpointer）有什么作用？",
-    "日本の秋の行事や食べ物には何がありますか？",
+    "日本で冬に人気のあるスポーツは何ですか？",
 ]
 
 
