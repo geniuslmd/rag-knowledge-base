@@ -135,6 +135,8 @@ def build_index(data_dir: Path, index_dir: Path, backend: str | None = None) -> 
         store = Chroma.from_documents(
             chunks,
             embeddings,
+            # Stable ids: rebuilding the same data gives the same index.
+            ids=[f"{c.metadata['source']}#{c.metadata['chunk']}" for c in chunks],
             collection_name=config.COLLECTION_NAME,
             persist_directory=str(build_dir),
         )

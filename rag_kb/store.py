@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from langchain_chroma import Chroma
+from langchain_core.documents import Document
 
 from . import config
 from .embeddings import get_embeddings
@@ -38,3 +39,26 @@ def load_store(index_dir: Path | None = None) -> Chroma:
             f"Index at {index_dir} is empty. Run `python -m rag_kb.ingest` first."
         )
     return store
+
+
+def retrieve(store: Chroma, query: str, k: int) -> list[Document]:
+    """Top-k chunks, nearest first; equal distances are ordered by chunk id.
+
+    Chroma returns tied results in arbitrary order, which made rankings
+    (and eval scores) change between rebuilds. The query is embedded once;
+    if the k-th distance ties with the farthest result fetched, more are
+    fetched until every tied candidate is in hand.
+    """
+    total = store._collection.count()
+    k = min(k, total)
+    if k <= 0:
+        return []
+    embedding = store.embeddings.embed_query(query)
+    fetch = min(total, 2 * k)
+    while True:
+        hits = store.similarity_search_by_vector_with_relevance_scores(embedding, k=fetch)
+        hits = sorted(((round(dist, 6), doc.id or "", doc) for doc, dist in hits),
+                      key=lambda h: (h[0], h[1]))
+        if fetch >= total or hits[k - 1][0] < hits[-1][0]:
+            return [doc for _, _, doc in hits[:k]]
+        fetch = min(total, 2 * fetch)

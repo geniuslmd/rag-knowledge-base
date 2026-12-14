@@ -14,7 +14,7 @@ import json
 from pathlib import Path
 
 from . import config
-from .store import load_store
+from .store import load_store, retrieve
 
 DEFAULT_QUESTIONS = config.PROJECT_ROOT / "eval" / "questions.json"
 
@@ -42,7 +42,7 @@ def run_eval(questions_path: Path, k: int, index_dir: Path | None = None) -> dic
     recalls, rrs = [], []
     rows = []
     for item in items:
-        docs = store.similarity_search(item["question"], k=k)
+        docs = retrieve(store, item["question"], k)
         retrieved = [doc.metadata.get("source", "?") for doc in docs]
         r = recall_at_k(retrieved, item["expected_sources"])
         rr = reciprocal_rank(retrieved, item["expected_sources"])

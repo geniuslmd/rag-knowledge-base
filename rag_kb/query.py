@@ -19,7 +19,7 @@ from pathlib import Path
 from langchain_core.documents import Document
 
 from . import config
-from .store import load_store
+from .store import load_store, retrieve
 
 
 def format_citation(doc: Document, number: int) -> str:
@@ -74,7 +74,7 @@ def ask(
     index_dir: Path | None = None,
 ) -> str:
     store = load_store(index_dir)
-    docs = store.similarity_search(question, k=k or config.TOP_K)
+    docs = retrieve(store, question, k or config.TOP_K)
     if not docs:
         return "No passages found. Is the index built and does it cover this topic?"
     if mode == "llm":

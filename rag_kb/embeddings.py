@@ -5,9 +5,10 @@ sentence-transformers model — no API key, runs fully offline after the
 one-time model download.
 
 Fallback: HashingEmbeddings, a stateless scikit-learn HashingVectorizer
-wrapper. It needs no download and no fitted state, so ingest and query
-always agree. Quality is keyword-level only; it exists so the pipeline
-runs end-to-end even where the transformer model cannot be downloaded.
+over character n-grams. It needs no model weights and no fitted state, so
+ingest and query always agree. Quality is surface-string matching only;
+it exists so the pipeline runs end-to-end without the transformer model,
+and as a lexical baseline for the evaluation.
 """
 
 from __future__ import annotations
@@ -18,16 +19,22 @@ from . import config
 
 
 class HashingEmbeddings(Embeddings):
-    """Bag-of-words hashing embeddings (stateless, deterministic)."""
+    """Character n-gram hashing embeddings (stateless, deterministic).
 
-    def __init__(self, n_features: int = 1024):
+    Character 2-3-grams instead of words: CJK text has no spaces, so a word
+    tokenizer sees a whole clause as one token and a Chinese or Japanese
+    query collapses to a single non-zero dimension.
+    """
+
+    def __init__(self, n_features: int = 2**14):
         from sklearn.feature_extraction.text import HashingVectorizer
 
         self._vectorizer = HashingVectorizer(
             n_features=n_features,
             alternate_sign=False,
             norm="l2",
-            ngram_range=(1, 2),
+            analyzer="char_wb",
+            ngram_range=(2, 3),
         )
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
