@@ -16,7 +16,8 @@ from langchain_chroma import Chroma
 from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 
-from .config import IndexSettings, check_k
+from .bm25 import BM25, reciprocal_rank_fusion
+from .config import IndexSettings, check_k, check_retriever
 from .embeddings import get_embeddings
 from .errors import IndexNotFoundError
 
@@ -26,6 +27,8 @@ from .errors import IndexNotFoundError
 # later rebuild to replace.
 MARKER = ".rag_kb_index.json"
 MARKER_FORMAT = 2
+# How many candidates each list contributes to hybrid fusion.
+FUSION_DEPTH = 50
 
 
 def chunk_id(doc: Document) -> str:
@@ -98,6 +101,8 @@ class Index:
             embedding_function=self.embeddings,
             client=self._client,
         )
+        self._bm25: BM25 | None = None
+        self._by_id: dict[str, Document] | None = None
         if self.count() == 0:
             self.close()
             raise IndexNotFoundError(
@@ -148,6 +153,28 @@ class Index:
             if fetch >= total or ranked[k - 1][0] < ranked[-1][0]:
                 return [doc for _, _, doc in ranked[:k]]
             fetch = min(total, 2 * fetch)
+
+
+    def bm25(self, query: str, k: int) -> list[Document]:
+        """Top-k chunks by BM25 (only chunks sharing a term with the query)."""
+        if self._bm25 is None:
+            chunks = self.chunks()
+            self._by_id = {c.id: c for c in chunks}
+            self._bm25 = BM25([c.id for c in chunks], [c.page_content for c in chunks])
+        return [self._by_id[i] for i in self._bm25.search(query, check_k(k))]
+
+    def hybrid(self, query: str, k: int) -> list[Document]:
+        """Reciprocal rank fusion (k=60) of the dense and BM25 rankings."""
+        depth = max(check_k(k), FUSION_DEPTH)
+        dense = self.dense(query, depth)
+        lexical = self.bm25(query, depth)
+        by_id = {d.id: d for d in dense + lexical}
+        fused = reciprocal_rank_fusion([[d.id for d in dense], [d.id for d in lexical]], k)
+        return [by_id[i] for i in fused]
+
+    def search(self, query: str, k: int, retriever: str = "dense") -> list[Document]:
+        method = {"dense": self.dense, "bm25": self.bm25, "hybrid": self.hybrid}
+        return method[check_retriever(retriever)](query, k)
 
 
 def load_index(index_dir: Path) -> Index:

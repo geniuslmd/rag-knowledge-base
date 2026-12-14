@@ -28,7 +28,7 @@ import sys
 from math import comb
 from pathlib import Path
 
-from .config import PROJECT_ROOT, Settings, check_k
+from .config import PROJECT_ROOT, RETRIEVERS, Settings, check_k, check_retriever
 from .errors import EvalDataError, RagKbError
 from .query import positive_int
 from .store import Index, load_index
@@ -112,13 +112,16 @@ def _mean(values: list[float]) -> float:
     return sum(values) / len(values) if values else 0.0
 
 
-def run_eval(questions_path: Path, k: int, index_dir: Path | None = None) -> dict:
+def run_eval(
+    questions_path: Path, k: int, index_dir: Path | None = None, retriever: str = "dense"
+) -> dict:
     check_k(k)
+    check_retriever(retriever)
     with load_index(index_dir or Settings.from_env().index_dir) as index:
-        return _run(index, questions_path, k)
+        return _run(index, questions_path, k, retriever)
 
 
-def _run(index: Index, questions_path: Path, k: int) -> dict:
+def _run(index: Index, questions_path: Path, k: int, retriever: str) -> dict:
     chunks = _index_chunks(index)
     n_chunks = len(chunks)
     doc_language = {
@@ -132,7 +135,7 @@ def _run(index: Index, questions_path: Path, k: int) -> dict:
             raise EvalDataError(f"Source {item['source']!r} is not in the index.")
         relevant_sets = _relevant_sets(item, chunks)
         relevant = set().union(*relevant_sets)
-        retrieved = [doc.id for doc in index.dense(item["question"], k)]
+        retrieved = [doc.id for doc in index.search(item["question"], k, retriever)]
         rows.append(
             {
                 "question": item["question"],
@@ -180,9 +183,12 @@ def main() -> None:
     parser.add_argument("--questions", default=str(DEFAULT_QUESTIONS))
     parser.add_argument("-k", type=positive_int, default=4)
     parser.add_argument("--index-dir", type=Path, default=None)
+    parser.add_argument("--retriever", choices=RETRIEVERS, default="dense")
     args = parser.parse_args()
     try:
-        result = run_eval(Path(args.questions), args.k, index_dir=args.index_dir)
+        result = run_eval(
+            Path(args.questions), args.k, index_dir=args.index_dir, retriever=args.retriever
+        )
     except RagKbError as exc:
         sys.exit(f"error: {exc}")
     k = result["k"]

@@ -1,0 +1,71 @@
+"""Okapi BM25 over the indexed chunks, with a CJK-aware tokenizer, and
+reciprocal rank fusion (RRF) for hybrid retrieval.
+
+A small own implementation rather than a dependency: the whole scorer is
+a few dozen lines, it needs no fitted state beyond the chunk texts already
+stored in the index, and it breaks ties by chunk id like the dense search.
+
+Tokens: NFKC-normalised, lower-cased Latin/digit words, plus overlapping
+character bigrams for runs of kana and Han (CJK text has no spaces, so
+bigrams are the usual dictionary-free way to index it).
+"""
+
+from __future__ import annotations
+
+import math
+import re
+import unicodedata
+from collections import Counter, defaultdict
+
+_WORD = re.compile(r"[a-z0-9]+")
+_CJK_RUN = re.compile(r"[぀-ヿ㐀-䶿一-鿿豈-﫿]+")
+
+RRF_K = 60  # the constant from the original RRF paper (Cormack et al., 2009)
+
+
+def tokenize(text: str) -> list[str]:
+    text = unicodedata.normalize("NFKC", text).lower()
+    tokens = _WORD.findall(text)
+    for run in _CJK_RUN.findall(text):
+        tokens.extend([run[i : i + 2] for i in range(len(run) - 1)] or [run])
+    return tokens
+
+
+class BM25:
+    def __init__(self, ids: list[str], texts: list[str], k1: float = 1.2, b: float = 0.75):
+        self.ids = ids
+        self.k1, self.b = k1, b
+        self.docs = [Counter(tokenize(t)) for t in texts]
+        self.lengths = [sum(d.values()) for d in self.docs]
+        self.avg_length = sum(self.lengths) / len(self.lengths) if self.lengths else 0.0
+        df = Counter(term for doc in self.docs for term in doc)
+        n = len(self.docs)
+        # Non-negative IDF variant (as in Lucene).
+        self.idf = {t: math.log(1 + (n - f + 0.5) / (f + 0.5)) for t, f in df.items()}
+
+    def score(self, query: str) -> list[float]:
+        terms = set(tokenize(query)) & self.idf.keys()
+        scores = []
+        for doc, length in zip(self.docs, self.lengths):
+            norm = self.k1 * (1 - self.b + self.b * length / self.avg_length)
+            scores.append(
+                sum(self.idf[t] * doc[t] * (self.k1 + 1) / (doc[t] + norm) for t in terms if t in doc)
+            )
+        return scores
+
+    def search(self, query: str, k: int) -> list[str]:
+        """Ids of the top-k chunks with a positive score, best first, ties by id."""
+        ranked = sorted(
+            ((s, i) for s, i in zip(self.score(query), self.ids) if s > 0),
+            key=lambda h: (-round(h[0], 9), h[1]),
+        )
+        return [i for _, i in ranked[:k]]
+
+
+def reciprocal_rank_fusion(rankings: list[list[str]], k: int, c: int = RRF_K) -> list[str]:
+    """Fuse ranked id lists: score(id) = sum over lists of 1 / (c + rank)."""
+    scores: dict[str, float] = defaultdict(float)
+    for ranking in rankings:
+        for rank, item in enumerate(ranking, start=1):
+            scores[item] += 1.0 / (c + rank)
+    return sorted(scores, key=lambda i: (-round(scores[i], 12), i))[:k]

@@ -23,7 +23,7 @@ from pathlib import Path
 from langchain_core.documents import Document
 from langchain_core.runnables import Runnable
 
-from .config import Settings, check_k, has_openai_key
+from .config import RETRIEVERS, Settings, check_k, check_retriever, has_openai_key
 from .errors import MissingApiKeyError, RagKbError
 from .store import load_index
 
@@ -130,13 +130,15 @@ def ask(
     index_dir: Path | None = None,
     llm: Runnable | None = None,
     settings: Settings | None = None,
+    retriever: str | None = None,
 ) -> str:
     settings = settings or Settings.from_env()
     k = check_k(settings.top_k if k is None else k)
+    retriever = check_retriever(retriever or settings.retriever)
     if mode == "llm" and llm is None and not has_openai_key():
         raise MissingApiKeyError("LLM mode needs OPENAI_API_KEY (see .env.example).")
     with load_index(index_dir or settings.index_dir) as index:
-        docs = index.dense(question, k)
+        docs = index.search(question, k, retriever)
     if mode == "llm":
         answer = answer_with_llm(question, docs, llm, settings.llm_model)
         sources = [format_citation(doc, i) for i, doc in enumerate(docs, start=1)]
@@ -158,9 +160,13 @@ def main() -> None:
     parser.add_argument("--mode", choices=["extractive", "llm"], default="extractive")
     parser.add_argument("-k", type=positive_int, default=None)
     parser.add_argument("--index-dir", type=Path, default=None)
+    parser.add_argument("--retriever", choices=RETRIEVERS, default=None)
     args = parser.parse_args()
     try:
-        print(ask(args.question, mode=args.mode, k=args.k, index_dir=args.index_dir))
+        print(
+            ask(args.question, mode=args.mode, k=args.k, index_dir=args.index_dir,
+                retriever=args.retriever)
+        )
     except RagKbError as exc:
         sys.exit(f"error: {exc}")
 

@@ -70,7 +70,7 @@ class Settings:
     index: IndexSettings = field(default_factory=IndexSettings)
     index_dir: Path = DEFAULT_INDEX_DIR
     top_k: int = 4
-    retriever: str = "hybrid"
+    retriever: str = "dense"
     llm_model: str = "gpt-4o-mini"
 
     @classmethod
@@ -79,7 +79,7 @@ class Settings:
             index=IndexSettings.from_env(),
             index_dir=Path(os.environ.get("RAG_KB_INDEX_DIR", DEFAULT_INDEX_DIR)),
             top_k=int(os.environ.get("RAG_KB_TOP_K", "4")),
-            retriever=os.environ.get("RAG_KB_RETRIEVER", "hybrid"),
+            retriever=os.environ.get("RAG_KB_RETRIEVER", "dense"),
             llm_model=os.environ.get("RAG_KB_LLM_MODEL", "gpt-4o-mini"),
         )
         check_k(settings.top_k)
