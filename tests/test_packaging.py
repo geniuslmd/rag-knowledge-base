@@ -1,0 +1,52 @@
+"""pyproject.toml declares the dependencies; requirements*.txt pin them.
+
+`pip install -e .` must install a working package, and the pinned lock
+files must stay consistent with the ranges declared in pyproject.toml.
+"""
+
+import tomllib
+from pathlib import Path
+
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _pyproject() -> dict:
+    return tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+
+
+def _pins(filename: str) -> dict[str, str]:
+    pins = {}
+    for line in (ROOT / filename).read_text(encoding="utf-8").splitlines():
+        line = line.split("#", 1)[0].strip()
+        if not line or line.startswith("-r"):
+            continue
+        name, version = line.split("==")
+        pins[canonicalize_name(name)] = version
+    return pins
+
+
+def _check(declared: list[str], pins: dict[str, str]) -> None:
+    reqs = {canonicalize_name(Requirement(r).name): Requirement(r) for r in declared}
+    assert set(reqs) == set(pins), "declared and pinned package sets differ"
+    for name, req in reqs.items():
+        assert req.specifier.contains(pins[name], prereleases=True), (
+            f"{name}=={pins[name]} does not satisfy {req}"
+        )
+
+
+def test_runtime_dependencies_are_declared_and_pinned():
+    project = _pyproject()["project"]
+    assert project.get("dependencies"), "pyproject.toml declares no dependencies"
+    _check(project["dependencies"], _pins("requirements.txt"))
+
+
+def test_pytest_is_a_dev_dependency_not_a_runtime_one():
+    project = _pyproject()["project"]
+    runtime = {canonicalize_name(Requirement(r).name) for r in project["dependencies"]}
+    assert "pytest" not in runtime
+    _check(project["optional-dependencies"]["dev"], _pins("requirements-dev.txt"))
+    dev_file = (ROOT / "requirements-dev.txt").read_text(encoding="utf-8")
+    assert "-r requirements.txt" in dev_file

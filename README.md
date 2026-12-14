@@ -28,8 +28,7 @@ eval:  期待ソース付き質問セットで Recall@k / MRR を自前計算（
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-pip install -e .
+pip install -r requirements-dev.txt -e .     # 固定版（requirements*.txt）で導入
 
 python -m rag_kb.ingest                      # data/ を索引化 → "Indexed 15 chunks"
 python -m rag_kb.query "What are the three stages of a RAG pipeline?"
