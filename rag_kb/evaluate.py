@@ -238,8 +238,8 @@ def main() -> None:
         )
     except RagKbError as exc:
         sys.exit(f"error: {exc}")
-    k = result["k"]
     if args.verbose:
+        k = result["k"]
         for row in result["rows"]:
             print(
                 f"R@{k}={row['recall']:.2f} RR={row['rr']:.2f} "
@@ -248,25 +248,28 @@ def main() -> None:
                 f"{row['question']}\n    -> {row['retrieved']}"
             )
         print()
-    print(
+    print(format_report(result))
+
+
+def format_report(result: dict) -> str:
+    """The summary printed by the CLI (also quoted verbatim in eval/README.md)."""
+    k = result["k"]
+    lines = [
         f"retriever={result['retriever']}, k={k}: {result['n']} questions "
         f"({result['n_cross_lingual']} cross-lingual, "
         f"{result['n_multi_chunk']} with passages in different chunks), "
         f"{result['n_chunks']} chunks from {result['n_documents']} documents"
-    )
-    _print_table(result["summary"], k)
-    print()
-    _print_table(result["pairs"], k)
-
-
-def _print_table(summary: dict, k: int) -> None:
-    print(f"{'subset':<23}{'n':>4}  {'Recall@' + str(k):>15}  {'MRR@' + str(k):>15}")
-    for name, s in summary.items():
-        print(
-            f"{name:<23}{s['n']:>4}  "
-            f"{s['recall']:.3f} (rnd {s['random_recall']:.3f})  "
-            f"{s['rr']:.3f} (rnd {s['random_rr']:.3f})"
-        )
+    ]
+    for table in (result["summary"], result["pairs"]):
+        lines.append(f"{'subset':<23}{'n':>4}  {'Recall@' + str(k):>15}  {'MRR@' + str(k):>15}")
+        for name, s in table.items():
+            lines.append(
+                f"{name:<23}{s['n']:>4}  "
+                f"{s['recall']:.3f} (rnd {s['random_recall']:.3f})  "
+                f"{s['rr']:.3f} (rnd {s['random_rr']:.3f})"
+            )
+        lines.append("")
+    return "\n".join(lines).rstrip()
 
 
 if __name__ == "__main__":
