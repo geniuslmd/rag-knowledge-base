@@ -9,9 +9,9 @@ import json
 import pytest
 
 from rag_kb import config, ingest
+from rag_kb.errors import ConfigError, IndexNotFoundError
 from rag_kb.evaluate import DEFAULT_QUESTIONS, is_glossed, run_eval
 from rag_kb.query import ask
-from rag_kb.errors import ConfigError, IndexNotFoundError
 from rag_kb.store import read_marker
 
 from .conftest import HASHING, count

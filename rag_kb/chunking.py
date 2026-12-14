@@ -104,7 +104,7 @@ def split_sections(text: str) -> list[str]:
     starts = sorted({0, *_heading_offsets(text), len(text)})
     sections: list[str] = []
     pending = ""
-    for start, end in zip(starts, starts[1:]):
+    for start, end in zip(starts, starts[1:], strict=False):
         section = pending + text[start:end]
         body = _HEADING.sub("", section, count=1).split("\n", 1)
         if _HEADING.match(section) and (len(body) == 1 or not body[1].strip()):

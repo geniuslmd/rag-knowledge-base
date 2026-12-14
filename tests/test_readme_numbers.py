@@ -37,7 +37,8 @@ def _check(result, label):
     assert _has_row(label, _pair(same, "recall", "rr"), _pair(cross, "recall", "rr"))
     assert f"Recall@4 = {full['recall']:.3f}, MRR@4 = {full['rr']:.3f}" in README
     # Random baselines and counts are the same for both backends.
-    assert _has_row("ランダム（期待値）", f"{full['random_recall']:.3f}", f"{full['random_rr']:.3f}")
+    random_row = (f"{full['random_recall']:.3f}", f"{full['random_rr']:.3f}")
+    assert _has_row("ランダム（期待値）", *random_row)
     assert _has_row(
         "ランダム（期待値）",
         _pair(same, "random_recall", "random_rr"),

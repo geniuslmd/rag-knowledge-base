@@ -9,8 +9,8 @@ from rag_kb import ingest
 from rag_kb.query import (
     answer_with_llm,
     ask,
-    cited_numbers,
     citation_warnings,
+    cited_numbers,
     format_context,
 )
 

@@ -6,8 +6,9 @@ build-backend = "setuptools.build_meta"
 name = "rag-knowledge-base"
 version = "0.1.0"
 description = "A minimal, runnable RAG knowledge base built on LangChain 1.x"
-requires-python = ">=3.11"
-# Ranges this project is tested against; requirements.txt pins exact versions.
+requires-python = ">=3.12"
+# Lower bounds are the versions in requirements.txt (a full lock, and the only
+# versions tested); upper bounds are major-version caps and are not tested.
 dependencies = [
     "langchain-core>=1.9.2,<2",
     "langchain-text-splitters>=1.2,<2",
@@ -26,7 +27,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=9.2,<10"]
+dev = ["pytest>=9.2,<10", "ruff>=0.17.7,<0.18"]
 
 [tool.setuptools.packages.find]
 include = ["rag_kb*"]
@@ -36,3 +37,10 @@ testpaths = ["tests"]
 markers = [
     "integration: tests that download and load the real embedding model",
 ]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]

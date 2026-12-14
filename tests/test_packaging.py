@@ -21,7 +21,7 @@ def _pins(filename: str) -> dict[str, str]:
     pins = {}
     for line in (ROOT / filename).read_text(encoding="utf-8").splitlines():
         line = line.split("#", 1)[0].strip()
-        if not line or line.startswith("-r"):
+        if not line or line.startswith("-"):  # -r / --extra-index-url
             continue
         name, version = line.split("==")
         pins[canonicalize_name(name)] = version
@@ -30,7 +30,7 @@ def _pins(filename: str) -> dict[str, str]:
 
 def _check(declared: list[str], pins: dict[str, str]) -> None:
     reqs = {canonicalize_name(Requirement(r).name): Requirement(r) for r in declared}
-    assert set(reqs) == set(pins), "declared and pinned package sets differ"
+    assert set(reqs) <= set(pins), f"not pinned: {sorted(set(reqs) - set(pins))}"
     for name, req in reqs.items():
         assert req.specifier.contains(pins[name], prereleases=True), (
             f"{name}=={pins[name]} does not satisfy {req}"
@@ -50,3 +50,23 @@ def test_pytest_is_a_dev_dependency_not_a_runtime_one():
     _check(project["optional-dependencies"]["dev"], _pins("requirements-dev.txt"))
     dev_file = (ROOT / "requirements-dev.txt").read_text(encoding="utf-8")
     assert "-r requirements.txt" in dev_file
+
+
+def test_lock_is_closed_under_dependencies():
+    """requirements.txt is a full lock: every dependency of a pinned package
+    (as installed here) is pinned too."""
+    from importlib.metadata import PackageNotFoundError, distribution
+
+    pins = _pins("requirements.txt")
+    missing = set()
+    for name in pins:
+        try:
+            requires = distribution(name).requires or []
+        except PackageNotFoundError:
+            continue
+        for spec in requires:
+            req = Requirement(spec)
+            if req.marker is None or req.marker.evaluate({"extra": ""}):
+                if canonicalize_name(req.name) not in pins:
+                    missing.add(f"{name} -> {req.name}")
+    assert not missing, sorted(missing)

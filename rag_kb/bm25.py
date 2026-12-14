@@ -46,17 +46,21 @@ class BM25:
     def score(self, query: str) -> list[float]:
         terms = set(tokenize(query)) & self.idf.keys()
         scores = []
-        for doc, length in zip(self.docs, self.lengths):
+        for doc, length in zip(self.docs, self.lengths, strict=True):
             norm = self.k1 * (1 - self.b + self.b * length / self.avg_length)
             scores.append(
-                sum(self.idf[t] * doc[t] * (self.k1 + 1) / (doc[t] + norm) for t in terms if t in doc)
+                sum(
+                    self.idf[t] * doc[t] * (self.k1 + 1) / (doc[t] + norm)
+                    for t in terms
+                    if t in doc
+                )
             )
         return scores
 
     def search(self, query: str, k: int) -> list[str]:
         """Ids of the top-k chunks with a positive score, best first, ties by id."""
         ranked = sorted(
-            ((s, i) for s, i in zip(self.score(query), self.ids) if s > 0),
+            ((s, i) for s, i in zip(self.score(query), self.ids, strict=True) if s > 0),
             key=lambda h: (-round(h[0], 9), h[1]),
         )
         return [i for _, i in ranked[:k]]

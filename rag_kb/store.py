@@ -126,7 +126,7 @@ class Index:
         data = self._collection.get(include=["documents", "metadatas"])
         docs = [
             Document(id=i, page_content=d, metadata=m or {})
-            for i, d, m in zip(data["ids"], data["documents"], data["metadatas"])
+            for i, d, m in zip(data["ids"], data["documents"], data["metadatas"], strict=True)
         ]
         return sorted(docs, key=lambda doc: doc.id)
 

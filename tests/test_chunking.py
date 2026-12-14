@@ -3,7 +3,6 @@ import re
 from langchain_core.documents import Document
 
 from rag_kb import config
-from rag_kb.config import IndexSettings
 from rag_kb.chunking import (
     MIN_CHUNK_TOKENS,
     TokenChunker,
@@ -12,6 +11,7 @@ from rag_kb.chunking import (
     split_sentences,
     unwrap_lines,
 )
+from rag_kb.config import IndexSettings
 from rag_kb.ingest import load_documents, split_documents
 
 SETTINGS = IndexSettings()
@@ -73,7 +73,10 @@ def test_long_unbroken_cjk_text_fits_and_loses_nothing():
 
 
 def test_unwrap_joins_hard_wrapped_lines():
-    text = "# Title\n\nA sentence that was\nwrapped here.\n- item one\n- item two\n\n春は桜の\n季節です。"
+    text = (
+        "# Title\n\nA sentence that was\nwrapped here.\n- item one\n- item two\n\n"
+        "春は桜の\n季節です。"
+    )
     assert unwrap_lines(text) == (
         "# Title\n\nA sentence that was wrapped here.\n- item one\n- item two\n\n春は桜の季節です。"
     )
@@ -107,7 +110,7 @@ def test_unbroken_english_is_cut_at_sentence_ends_not_mid_word():
 def test_consecutive_chunks_in_a_section_overlap_by_a_sentence():
     sentences = [f"Fact {i} is about embeddings and vector search." for i in range(60)]
     chunks = split_documents([Document(page_content=" ".join(sentences), metadata={"source": "x"})])
-    for prev, nxt in zip(chunks, chunks[1:]):
+    for prev, nxt in zip(chunks, chunks[1:], strict=False):
         last_sentence = split_sentences(prev.page_content)[-1].strip()
         assert nxt.page_content.startswith(last_sentence)
 
@@ -137,7 +140,10 @@ def test_hash_lines_inside_code_fences_are_not_headings():
 
 
 def test_closing_quotes_stay_with_their_sentence():
-    assert split_sentences("他说：“今天下雨了。”然后走了。") == ["他说：“今天下雨了。”", "然后走了。"]
+    assert split_sentences("他说：“今天下雨了。”然后走了。") == [
+        "他说：“今天下雨了。”",
+        "然后走了。",
+    ]
     assert split_sentences("「“はい。”」次へ") == ["「“はい。”」", "次へ"]
     assert split_sentences("【注意！】以上") == ["【注意！】", "以上"]
     assert split_sentences('He said "Stop." Then left.') == ['He said "Stop."', " Then left."]

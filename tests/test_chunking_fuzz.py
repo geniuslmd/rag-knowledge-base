@@ -19,8 +19,10 @@ PIECES = [
 ]
 # Inputs that made the old chunker raise "chunk exceeds 128 tokens".
 KNOWN_BAD = [
-    "```\n# comment\ncode()\n```\nは。## Part\n中文句子“”ｶﾀｶﾅ。“日本のは…‘e.g.；」日本の…”、.季節)；"
-    "\t季節Hello日本の 「\n\n？\n\tｶﾀｶﾅ" + "x" * 50 + "，季節😀は 😀中文句子abcabcabcabcabc“😀ｶﾀｶﾅ。"
+    "```\n# comment\ncode()\n```\nは。## Part\n中文句子“”ｶﾀｶﾅ。"
+    "“日本のは…‘e.g.；」日本の…”、.季節)；"
+    "\t季節Hello日本の 「\n\n？\n\tｶﾀｶﾅ" + "x" * 50
+    + "，季節😀は 😀中文句子abcabcabcabcabc“😀ｶﾀｶﾅ。"
     "## Part\n“\t”.中文句子季節(’" + "長い" * 30 + " 123Hello\n\n」\t\n\n" + "長い" * 30
     + "”😀は。季節ｶﾀｶﾅ季節，…(」 123",
 ]

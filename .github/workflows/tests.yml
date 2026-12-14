@@ -2,40 +2,50 @@ name: tests
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
   contents: read
 
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # numpy 2.5 (in the lock) needs Python >= 3.12.
+        python-version: ["3.12", "3.13"]
     steps:
-      - uses: actions/checkout@v4
+      # Actions are pinned by commit SHA; the comment gives the tag.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
           cache: pip
           cache-dependency-path: requirements*.txt
 
-      # The CPU wheel avoids downloading CUDA libraries; it satisfies the
-      # torch==2.15.0 pin in requirements.txt.
-      - name: Install CPU-only torch
-        run: pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+      # requirements.txt is a full lock with CPU-only torch (no CUDA wheels).
+      - name: Install locked dependencies
+        run: pip install -r requirements-dev.txt -e . --no-deps
 
-      - name: Install pinned dependencies
-        run: pip install -r requirements-dev.txt -e .
+      - name: Lint
+        run: ruff check .
 
       # Chunking needs the embedding model's tokenizer (~9 MB), not its weights.
       - name: Cache Hugging Face tokenizer
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/huggingface
-          key: hf-tokenizer-paraphrase-multilingual-MiniLM-L12-v2
+          key: hf-tokenizer-paraphrase-multilingual-MiniLM-L12-v2-e8f8c21
 
       - name: Run tests (no model weights; integration tests excluded)
         run: pytest -m "not integration"
