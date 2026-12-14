@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from langchain_chroma import Chroma
@@ -9,17 +10,28 @@ from langchain_chroma import Chroma
 from . import config
 from .embeddings import get_embeddings
 
+# Written by ingest.build_index into every index directory. It records how
+# the index was embedded, so queries always use the same backend and model,
+# and it marks the directory as safe for a later rebuild to replace.
+MARKER = ".rag_kb_index.json"
+
+
+def read_marker(index_dir: Path) -> dict:
+    marker = Path(index_dir) / MARKER
+    if not marker.is_file():
+        raise SystemExit(
+            f"No rag_kb index at {index_dir}. Run `python -m rag_kb.ingest` first."
+        )
+    return json.loads(marker.read_text(encoding="utf-8"))
+
 
 def load_store(index_dir: Path | None = None) -> Chroma:
-    index_dir = index_dir or config.INDEX_DIR
-    if not Path(index_dir).exists():
-        raise SystemExit(
-            f"Index not found at {index_dir}. Run `python -m rag_kb.ingest` first."
-        )
+    index_dir = Path(index_dir or config.INDEX_DIR)
+    meta = read_marker(index_dir)
     store = Chroma(
-        collection_name=config.COLLECTION_NAME,
+        collection_name=meta["collection"],
         persist_directory=str(index_dir),
-        embedding_function=get_embeddings(),
+        embedding_function=get_embeddings(meta["backend"], meta.get("model")),
     )
     if store._collection.count() == 0:
         raise SystemExit(

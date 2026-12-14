@@ -38,7 +38,7 @@ class HashingEmbeddings(Embeddings):
         return self.embed_documents([text])[0]
 
 
-def get_embeddings(backend: str | None = None) -> Embeddings:
+def get_embeddings(backend: str | None = None, model: str | None = None) -> Embeddings:
     backend = backend or config.EMBEDDING_BACKEND
     if backend == "hashing":
         return HashingEmbeddings()
@@ -46,7 +46,7 @@ def get_embeddings(backend: str | None = None) -> Embeddings:
         from langchain_huggingface import HuggingFaceEmbeddings
 
         return HuggingFaceEmbeddings(
-            model_name=config.EMBEDDING_MODEL,
+            model_name=model or config.EMBEDDING_MODEL,
             model_kwargs={"device": "cpu"},
             encode_kwargs={"normalize_embeddings": True},
         )
