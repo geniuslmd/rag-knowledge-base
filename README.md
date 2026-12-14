@@ -45,6 +45,10 @@ export OPENAI_API_KEY=sk-...
 python -m rag_kb.query "What is RAG?" --mode llm
 ```
 
+環境変数は export する代わりに、`.env.example` を `.env` にコピーして書いても
+構いません（作業ディレクトリの `.env` を python-dotenv で読み込みます。
+シェルで export 済みの値が優先されます）。
+
 GitHub Models（無料枠、GitHub トークンをキーとして使う場合）:
 
 ```bash

@@ -1,9 +1,19 @@
-"""Configuration via environment variables (see .env.example)."""
+"""Configuration via environment variables (see .env.example).
+
+A `.env` file in the working directory (or a parent of it) is loaded on
+import. Variables already set in the real environment take precedence.
+"""
 
 from __future__ import annotations
 
 import os
 from pathlib import Path
+
+from dotenv import find_dotenv, load_dotenv
+
+_dotenv_path = find_dotenv(usecwd=True)
+if _dotenv_path:
+    load_dotenv(_dotenv_path, override=False)
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
