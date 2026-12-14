@@ -87,3 +87,23 @@ def test_default_model_revision_is_pinned_but_other_models_are_not(monkeypatch):
     assert config.IndexSettings.from_env().revision == config.DEFAULT_MODEL_REVISION
     monkeypatch.setenv("RAG_KB_MODEL", "someone/other-model")
     assert config.IndexSettings.from_env().revision == "main"
+
+
+def test_non_utf8_file_is_skipped_with_a_warning_naming_it(tmp_path, caplog):
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    (corpus / "good.md").write_text("Trains run on rails.", encoding="utf-8")
+    (corpus / "sjis.md").write_bytes("日本の四季と行事".encode("shift_jis"))
+    with caplog.at_level("WARNING", logger="rag_kb.ingest"):
+        docs = ingest.load_documents(corpus)
+    assert [d.metadata["source"] for d in docs] == ["good.md"]
+    assert "sjis.md" in caplog.text and "not valid UTF-8" in caplog.text
+
+
+def test_broken_pdf_is_skipped_with_a_warning(tmp_path, caplog):
+    (tmp_path / "broken.pdf").write_bytes(b"%PDF-1.4 not really a pdf")
+    (tmp_path / "ok.txt").write_text("fine", encoding="utf-8")
+    with caplog.at_level("WARNING", logger="rag_kb.ingest"):
+        docs = ingest.load_documents(tmp_path)
+    assert [d.metadata["source"] for d in docs] == ["ok.txt"]
+    assert "broken.pdf" in caplog.text

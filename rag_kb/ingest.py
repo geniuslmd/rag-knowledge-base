@@ -17,6 +17,7 @@ marker file written by a previous build; anything else is refused.
 from __future__ import annotations
 
 import argparse
+import logging
 import shutil
 import sys
 import tempfile
@@ -24,6 +25,7 @@ import uuid
 from pathlib import Path
 
 from langchain_core.documents import Document
+from pypdf.errors import PdfReadError
 
 from .chunking import make_chunker
 from .config import DEFAULT_DATA_DIR, IndexSettings, Settings
@@ -32,6 +34,8 @@ from .errors import NoDocumentsError, RagKbError, UnsafeIndexDirError
 from .store import MARKER, forget_cached_clients, write_collection, write_marker
 
 SUPPORTED = {".txt", ".md", ".pdf"}
+
+log = logging.getLogger(__name__)
 
 
 def _load_pdf(path: Path, source: str) -> list[Document]:
@@ -52,17 +56,24 @@ def load_documents(data_dir: Path) -> list[Document]:
 
     ``source`` is the path relative to data_dir (POSIX style), so files with
     the same name in different folders stay distinguishable in citations.
+    A file that cannot be decoded (text that is not UTF-8, a broken PDF) is
+    skipped with a warning naming it, instead of aborting the whole ingest.
     """
     docs: list[Document] = []
     for path in sorted(data_dir.rglob("*")):
         if path.suffix.lower() not in SUPPORTED or not path.is_file():
             continue
         source = path.relative_to(data_dir).as_posix()
-        if path.suffix.lower() == ".pdf":
-            docs.extend(_load_pdf(path, source))
-        else:
-            text = path.read_text(encoding="utf-8")
-            docs.append(Document(page_content=text, metadata={"source": source}))
+        try:
+            if path.suffix.lower() == ".pdf":
+                docs.extend(_load_pdf(path, source))
+            else:
+                text = path.read_text(encoding="utf-8")
+                docs.append(Document(page_content=text, metadata={"source": source}))
+        except UnicodeDecodeError as exc:
+            log.warning("Skipping %s: not valid UTF-8 (%s). Convert it to UTF-8.", path, exc)
+        except PdfReadError as exc:
+            log.warning("Skipping %s: unreadable PDF (%s).", path, exc)
     return docs
 
 
@@ -153,6 +164,7 @@ def main() -> None:
     )
     parser.add_argument("--index-dir", type=Path, default=None)
     args = parser.parse_args()
+    logging.basicConfig(level=logging.WARNING, format="warning: %(message)s")
     try:
         settings = Settings.from_env()
         index_dir = args.index_dir or settings.index_dir
