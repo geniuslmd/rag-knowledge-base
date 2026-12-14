@@ -8,12 +8,13 @@ Two answer modes share the same retrieval pipeline:
   must cite the retrieved passages.
 
 Usage:
-    python -m rag_kb.query "What is RAG?" [--mode extractive|llm] [-k 4]
+    python -m rag_kb.query "What is RAG?" [--mode extractive|llm] [-k 4] [--index-dir DIR]
 """
 
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 
 from langchain_core.documents import Document
 
@@ -61,8 +62,13 @@ def answer_with_llm(question: str, docs: list[Document]) -> str:
     return chain.invoke({"context": context, "question": question})
 
 
-def ask(question: str, mode: str = "extractive", k: int | None = None) -> str:
-    store = load_store()
+def ask(
+    question: str,
+    mode: str = "extractive",
+    k: int | None = None,
+    index_dir: Path | None = None,
+) -> str:
+    store = load_store(index_dir)
     docs = store.similarity_search(question, k=k or config.TOP_K)
     if not docs:
         return "No passages found. Is the index built and does it cover this topic?"
@@ -82,8 +88,9 @@ def main() -> None:
     parser.add_argument("question")
     parser.add_argument("--mode", choices=["extractive", "llm"], default="extractive")
     parser.add_argument("-k", type=int, default=None)
+    parser.add_argument("--index-dir", type=Path, default=None)
     args = parser.parse_args()
-    print(ask(args.question, mode=args.mode, k=args.k))
+    print(ask(args.question, mode=args.mode, k=args.k, index_dir=args.index_dir))
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@ Computes Recall@k and MRR by hand (no ragas, no API key). Each eval item
 names the source file(s) that should be retrieved for its question.
 
 Usage:
-    python -m rag_kb.evaluate [--questions eval/questions.json] [-k 4]
+    python -m rag_kb.evaluate [--questions eval/questions.json] [-k 4] [--index-dir DIR]
 """
 
 from __future__ import annotations
@@ -36,8 +36,8 @@ def reciprocal_rank(retrieved_sources: list[str], expected_sources: list[str]) -
     return 0.0
 
 
-def run_eval(questions_path: Path, k: int) -> dict:
-    store = load_store()
+def run_eval(questions_path: Path, k: int, index_dir: Path | None = None) -> dict:
+    store = load_store(index_dir)
     items = json.loads(Path(questions_path).read_text(encoding="utf-8"))
     recalls, rrs = [], []
     rows = []
@@ -62,8 +62,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Evaluate retrieval quality.")
     parser.add_argument("--questions", default=str(DEFAULT_QUESTIONS))
     parser.add_argument("-k", type=int, default=config.TOP_K)
+    parser.add_argument("--index-dir", type=Path, default=None)
     args = parser.parse_args()
-    result = run_eval(Path(args.questions), args.k)
+    result = run_eval(Path(args.questions), args.k, index_dir=args.index_dir)
     for question, r, rr, retrieved in result["rows"]:
         print(f"recall={r:.2f} rr={rr:.2f}  {question}  -> {retrieved}")
     print(
