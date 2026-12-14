@@ -24,13 +24,16 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sys
 from math import comb
 from pathlib import Path
 
-from . import config
-from .store import load_store, retrieve
+from .config import PROJECT_ROOT, Settings, check_k
+from .errors import EvalDataError, RagKbError
+from .query import positive_int
+from .store import Index, load_index
 
-DEFAULT_QUESTIONS = config.PROJECT_ROOT / "eval" / "questions.json"
+DEFAULT_QUESTIONS = PROJECT_ROOT / "eval" / "questions.json"
 
 _KANA = re.compile(r"[぀-ヿ]")
 _HAN = re.compile(r"[㐀-䶿一-鿿]")
@@ -83,11 +86,10 @@ def random_reciprocal_rank(n_chunks: int, k: int, n_relevant: int) -> float:
     return expected
 
 
-def _index_chunks(store) -> list[dict]:
-    data = store.get(include=["documents", "metadatas"])
+def _index_chunks(index: Index) -> list[dict]:
     return [
-        {"id": i, "source": m.get("source", "?"), "text": squash(d)}
-        for i, d, m in zip(data["ids"], data["documents"], data["metadatas"])
+        {"id": d.id, "source": d.metadata.get("source", "?"), "text": squash(d.page_content)}
+        for d in index.chunks()
     ]
 
 
@@ -97,7 +99,7 @@ def _relevant_sets(item: dict, chunks: list[dict]) -> list[set[str]]:
         needle = squash(passage)
         ids = {c["id"] for c in chunks if c["source"] == item["source"] and needle in c["text"]}
         if not ids:
-            raise ValueError(
+            raise EvalDataError(
                 f"No chunk of {item['source']} contains the passage {passage!r} "
                 f"(question: {item['question']!r}). Fix the passage, or shorten it "
                 "if the chunker split it."
@@ -111,8 +113,13 @@ def _mean(values: list[float]) -> float:
 
 
 def run_eval(questions_path: Path, k: int, index_dir: Path | None = None) -> dict:
-    store = load_store(index_dir)
-    chunks = _index_chunks(store)
+    check_k(k)
+    with load_index(index_dir or Settings.from_env().index_dir) as index:
+        return _run(index, questions_path, k)
+
+
+def _run(index: Index, questions_path: Path, k: int) -> dict:
+    chunks = _index_chunks(index)
     n_chunks = len(chunks)
     doc_language = {
         source: detect_language(" ".join(c["text"] for c in chunks if c["source"] == source))
@@ -122,10 +129,10 @@ def run_eval(questions_path: Path, k: int, index_dir: Path | None = None) -> dic
     rows = []
     for item in items:
         if item["source"] not in doc_language:
-            raise ValueError(f"Source {item['source']!r} is not in the index.")
+            raise EvalDataError(f"Source {item['source']!r} is not in the index.")
         relevant_sets = _relevant_sets(item, chunks)
         relevant = set().union(*relevant_sets)
-        retrieved = [doc.id for doc in retrieve(store, item["question"], k)]
+        retrieved = [doc.id for doc in index.dense(item["question"], k)]
         rows.append(
             {
                 "question": item["question"],
@@ -171,10 +178,13 @@ def run_eval(questions_path: Path, k: int, index_dir: Path | None = None) -> dic
 def main() -> None:
     parser = argparse.ArgumentParser(description="Evaluate retrieval quality.")
     parser.add_argument("--questions", default=str(DEFAULT_QUESTIONS))
-    parser.add_argument("-k", type=int, default=config.TOP_K)
+    parser.add_argument("-k", type=positive_int, default=4)
     parser.add_argument("--index-dir", type=Path, default=None)
     args = parser.parse_args()
-    result = run_eval(Path(args.questions), args.k, index_dir=args.index_dir)
+    try:
+        result = run_eval(Path(args.questions), args.k, index_dir=args.index_dir)
+    except RagKbError as exc:
+        sys.exit(f"error: {exc}")
     k = result["k"]
     for row in result["rows"]:
         print(

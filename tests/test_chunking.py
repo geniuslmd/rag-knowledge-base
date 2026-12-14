@@ -3,6 +3,7 @@ import re
 from langchain_core.documents import Document
 
 from rag_kb import config
+from rag_kb.config import IndexSettings
 from rag_kb.chunking import (
     MIN_CHUNK_TOKENS,
     TokenChunker,
@@ -13,10 +14,16 @@ from rag_kb.chunking import (
 )
 from rag_kb.ingest import load_documents, split_documents
 
+SETTINGS = IndexSettings()
+
 
 def _model_length(text: str) -> int:
     """Tokens the embedding model sees, special tokens included."""
-    return len(get_tokenizer(config.EMBEDDING_MODEL)(text)["input_ids"])
+    return len(_tokenizer()(text)["input_ids"])
+
+
+def _tokenizer():
+    return get_tokenizer(SETTINGS.model, SETTINGS.revision)
 
 
 def _corpus_chunks():
@@ -50,7 +57,7 @@ def test_no_bundled_chunk_exceeds_the_model_window():
     # that would be only partly embedded.
     lengths = {(c.metadata["source"], c.metadata["chunk"]): _model_length(c.page_content)
                for c in _corpus_chunks()}
-    too_long = {key: n for key, n in lengths.items() if n > config.CHUNK_TOKENS}
+    too_long = {key: n for key, n in lengths.items() if n > SETTINGS.chunk_tokens}
     assert not too_long
 
 
@@ -58,7 +65,7 @@ def test_long_unbroken_cjk_text_fits_and_loses_nothing():
     text = "日本の伝統的な行事は季節ごとに異なり、地域によっても特色があります。" * 40
     text += "句点のない長い文" * 60  # one sentence far longer than the budget
     chunks = split_documents([Document(page_content=text, metadata={"source": "x.md"})])
-    assert all(_model_length(c.page_content) <= config.CHUNK_TOKENS for c in chunks)
+    assert all(_model_length(c.page_content) <= SETTINGS.chunk_tokens for c in chunks)
     # Every character is in some chunk (overlap may repeat some).
     covered = "".join(c.page_content for c in chunks)
     assert set(_squash(text)) <= set(covered)
@@ -113,7 +120,7 @@ def test_bundled_corpus_has_no_fragments_or_dangling_headings():
 
 
 def test_tiny_tail_is_merged_into_previous_chunk():
-    tokenizer = get_tokenizer(config.EMBEDDING_MODEL)
+    tokenizer = _tokenizer()
     chunker = TokenChunker(tokenizer, max_tokens=40, overlap_sentences=0)
     text = "Alpha beta gamma delta epsilon zeta eta theta iota kappa. " * 3 + "End."
     chunks = chunker.split_text(text)

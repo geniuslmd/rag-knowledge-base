@@ -1,12 +1,20 @@
 import pytest
 
-from rag_kb import config
+from rag_kb.config import IndexSettings
+from rag_kb.store import load_index
+
+HASHING = IndexSettings(backend="hashing")
 
 
 @pytest.fixture()
 def hashing_backend(monkeypatch):
-    """Use the offline hashing embeddings (no model download)."""
-    monkeypatch.setattr(config, "EMBEDDING_BACKEND", "hashing")
+    """Use the offline hashing embeddings (no model weights)."""
+    monkeypatch.setenv("RAG_KB_EMBEDDING", "hashing")
+
+
+def count(index_dir) -> int:
+    with load_index(index_dir) as index:
+        return index.count()
 
 
 @pytest.fixture()

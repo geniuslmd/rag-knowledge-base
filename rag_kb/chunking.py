@@ -29,6 +29,8 @@ from functools import lru_cache
 
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
+from .config import IndexSettings
+
 _CJK = "぀-ヿ㐀-䶿一-鿿豈-﫿＀-￯　-〿"
 _CJK_CHAR = re.compile(f"[{_CJK}]")
 _HEADING = re.compile(r"^#{1,6}\s", re.MULTILINE)
@@ -47,10 +49,10 @@ MIN_CHUNK_TOKENS = 16
 
 
 @lru_cache(maxsize=4)
-def get_tokenizer(model_name: str):
+def get_tokenizer(model_name: str, revision: str):
     from transformers import AutoTokenizer
 
-    return AutoTokenizer.from_pretrained(model_name)
+    return AutoTokenizer.from_pretrained(model_name, revision=revision)
 
 
 def unwrap_lines(text: str) -> str:
@@ -188,7 +190,6 @@ class TokenChunker:
         return tail
 
 
-def make_chunker(
-    model_name: str, max_tokens: int, overlap_sentences: int = 1
-) -> Callable[[str], list[str]]:
-    return TokenChunker(get_tokenizer(model_name), max_tokens, overlap_sentences).split_text
+def make_chunker(settings: IndexSettings) -> Callable[[str], list[str]]:
+    tokenizer = get_tokenizer(settings.model, settings.revision)
+    return TokenChunker(tokenizer, settings.chunk_tokens, settings.overlap_sentences).split_text

@@ -2,7 +2,7 @@ import os
 import subprocess
 import sys
 
-PRINT_TOP_K = "from rag_kb import config; print(config.TOP_K)"
+PRINT_TOP_K = "from rag_kb.config import Settings; print(Settings.from_env().top_k)"
 
 
 def _run(cwd, extra_env=None):

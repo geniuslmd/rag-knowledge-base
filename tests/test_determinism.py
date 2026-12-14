@@ -9,7 +9,9 @@ import numpy as np
 
 from rag_kb import config, ingest
 from rag_kb.embeddings import HashingEmbeddings
-from rag_kb.store import load_store, retrieve
+from rag_kb.store import load_index
+
+from .conftest import HASHING
 
 QUESTIONS = [
     "日本人冬天为什么喜欢去泡温泉？",
@@ -27,9 +29,9 @@ print(rankings(Path(sys.argv[1])))
 
 
 def rankings(index_dir):
-    ingest.build_index(config.DEFAULT_DATA_DIR, index_dir, backend="hashing")
-    store = load_store(index_dir)
-    return [[d.id for d in retrieve(store, q, 4)] for q in QUESTIONS]
+    ingest.build_index(config.DEFAULT_DATA_DIR, index_dir, HASHING)
+    with load_index(index_dir) as index:
+        return [[d.id for d in index.dense(q, 4)] for q in QUESTIONS]
 
 
 def test_cjk_query_uses_many_features():
@@ -55,6 +57,6 @@ def test_ties_are_broken_by_chunk_id(hashing_backend, tmp_path):
     for name in ["c.md", "a.md", "b.md", "d.md"]:
         (corpus / name).write_text("Identical text in every file.", encoding="utf-8")
     ingest.build_index(corpus, tmp_path / "index")
-    store = load_store(tmp_path / "index")
-    ids = [d.id for d in retrieve(store, "identical text", 3)]
+    with load_index(tmp_path / "index") as index:
+        ids = [d.id for d in index.dense("identical text", 3)]
     assert ids == ["a.md#1", "b.md#1", "c.md#1"]

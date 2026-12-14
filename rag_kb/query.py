@@ -17,13 +17,15 @@ from __future__ import annotations
 
 import argparse
 import re
+import sys
 from pathlib import Path
 
 from langchain_core.documents import Document
 from langchain_core.runnables import Runnable
 
-from . import config
-from .store import load_store, retrieve
+from .config import Settings, check_k, has_openai_key
+from .errors import MissingApiKeyError, RagKbError
+from .store import load_index
 
 
 def format_citation(doc: Document, number: int) -> str:
@@ -98,14 +100,19 @@ def citation_warnings(answer: str, n_passages: int) -> list[str]:
     return []
 
 
-def answer_with_llm(question: str, docs: list[Document], llm: Runnable | None = None) -> str:
+def answer_with_llm(
+    question: str,
+    docs: list[Document],
+    llm: Runnable | None = None,
+    llm_model: str = "gpt-4o-mini",
+) -> str:
     from langchain_core.output_parsers import StrOutputParser
     from langchain_core.prompts import ChatPromptTemplate
 
     if llm is None:
         from langchain_openai import ChatOpenAI
 
-        llm = ChatOpenAI(model=config.LLM_MODEL, temperature=0)
+        llm = ChatOpenAI(model=llm_model, temperature=0)
     prompt = ChatPromptTemplate.from_messages(
         [
             ("system", SYSTEM_PROMPT),
@@ -122,29 +129,40 @@ def ask(
     k: int | None = None,
     index_dir: Path | None = None,
     llm: Runnable | None = None,
+    settings: Settings | None = None,
 ) -> str:
-    store = load_store(index_dir)
-    docs = retrieve(store, question, k or config.TOP_K)
-    if not docs:
-        return "No passages found. Is the index built and does it cover this topic?"
+    settings = settings or Settings.from_env()
+    k = check_k(settings.top_k if k is None else k)
+    if mode == "llm" and llm is None and not has_openai_key():
+        raise MissingApiKeyError("LLM mode needs OPENAI_API_KEY (see .env.example).")
+    with load_index(index_dir or settings.index_dir) as index:
+        docs = index.dense(question, k)
     if mode == "llm":
-        if llm is None and not config.has_openai_key():
-            raise SystemExit("LLM mode needs OPENAI_API_KEY (see .env.example).")
-        answer = answer_with_llm(question, docs, llm)
+        answer = answer_with_llm(question, docs, llm, settings.llm_model)
         sources = [format_citation(doc, i) for i, doc in enumerate(docs, start=1)]
         warnings = citation_warnings(answer, len(docs))
         return "\n".join([answer, "", "Sources:", *sources, *warnings])
     return format_extractive_answer(question, docs)
 
 
+def positive_int(value: str) -> int:
+    try:
+        return check_k(int(value))
+    except (ValueError, RagKbError) as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from None
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Ask the knowledge base.")
     parser.add_argument("question")
     parser.add_argument("--mode", choices=["extractive", "llm"], default="extractive")
-    parser.add_argument("-k", type=int, default=None)
+    parser.add_argument("-k", type=positive_int, default=None)
     parser.add_argument("--index-dir", type=Path, default=None)
     args = parser.parse_args()
-    print(ask(args.question, mode=args.mode, k=args.k, index_dir=args.index_dir))
+    try:
+        print(ask(args.question, mode=args.mode, k=args.k, index_dir=args.index_dir))
+    except RagKbError as exc:
+        sys.exit(f"error: {exc}")
 
 
 if __name__ == "__main__":

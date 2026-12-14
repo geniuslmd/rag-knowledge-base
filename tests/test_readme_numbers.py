@@ -9,6 +9,7 @@ import re
 import pytest
 
 from rag_kb import config, ingest
+from rag_kb.config import IndexSettings
 from rag_kb.evaluate import DEFAULT_QUESTIONS, run_eval
 
 README = (config.PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
@@ -16,7 +17,7 @@ LABELS = {"hf": "多言語モデル（既定）", "hashing": "hashing（文字 n
 
 
 def _eval(backend, tmp_path):
-    ingest.build_index(config.DEFAULT_DATA_DIR, tmp_path / "index", backend=backend)
+    ingest.build_index(config.DEFAULT_DATA_DIR, tmp_path / "index", IndexSettings(backend=backend))
     return run_eval(DEFAULT_QUESTIONS, k=4, index_dir=tmp_path / "index")
 
 
