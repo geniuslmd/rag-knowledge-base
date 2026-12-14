@@ -88,8 +88,9 @@ python -m rag_kb.query "What are the three stages of a RAG pipeline?" --mode llm
 （生成速度は約2.6 tok/s）。引用は回答冒頭に [1] が付く形式で、主張
 ごとの細かい対応付けまではしていません。
 
-GitHub Models は文書化された選択肢として残しますが、コネクタ経由の
-チャネルテストは保留中です（「既知の制限」参照）。
+同じ3問は `python scripts/live_llm_check.py` で、環境変数が指す任意の
+OpenAI 互換エンドポイントに対して再実行できます。GitHub Models は文書化された
+選択肢として残しますが、生成は未検証です（「既知の制限」参照）。
 
 ## 評価結果（実測）
 
@@ -154,10 +155,10 @@ GitHub Models は文書化された選択肢として残しますが、コネク
   小型モデルでの確認であり、引用は回答冒頭の [1] 形式で、主張ごとの
   厳密な対応付けは保証しません。また、この VM では応答に約100秒
   かかりました（実用速度は実行環境に依存します）。
-- GitHub Models 経由の生成は未検証です。同日に `scripts/test_llm_mode.py`
-  で試行し、検索側は英・中・日の3問とも期待ソースを1位で取得できました
-  が、接続コネクタがモデル応答の代わりに固定文字列（"OK"）を返す状態で
-  実際の生成文は得られていません。このチャネルのテストは保留中です。
+- GitHub Models 経由の生成は未検証です。2026-12-07 の試行は、作者環境の
+  接続ヘルパーがモデル応答の代わりに固定文字列（"OK"）を返したため成立して
+  いません。そのヘルパーに依存したスクリプトは削除し、標準の
+  `OPENAI_BASE_URL` 経由で動く `scripts/live_llm_check.py` に置き換えました。
 
 ## テスト
 
@@ -191,9 +192,9 @@ context only, with citations verified against the actual index chunks
 and the answer language matching the question language, at roughly
 95–100 s per question end-to-end on a small shared-CPU VM (see the
 Japanese live-test section above). GitHub Models remains a documented
-option, but its channel test is pending: an attempt on 2026-12-07
-(`scripts/test_llm_mode.py`) confirmed retrieval (expected source at
-rank 1 for all three questions), yet the connector returned a canned
-response instead of real model output.
+option, but generation through it is untested: an attempt on
+2026-12-07 went through a local helper that returned a canned response
+instead of real model output. `scripts/live_llm_check.py` reruns the
+three live-test questions against any OpenAI-compatible endpoint.
 All commands in the Japanese quickstart above were verified by
 actually running them on the pinned versions in `requirements.txt`.
