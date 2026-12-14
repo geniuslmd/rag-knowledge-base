@@ -35,30 +35,35 @@ from .store import MARKER
 SUPPORTED = {".txt", ".md", ".pdf"}
 
 
-def _load_pdf(path: Path) -> list[Document]:
+def _load_pdf(path: Path, source: str) -> list[Document]:
     from pypdf import PdfReader
 
     reader = PdfReader(str(path))
     return [
         Document(
             page_content=page.extract_text() or "",
-            metadata={"source": path.name, "page": page_number},
+            metadata={"source": source, "page": page_number},
         )
         for page_number, page in enumerate(reader.pages)
     ]
 
 
 def load_documents(data_dir: Path) -> list[Document]:
-    """Load every supported file under data_dir (recursively)."""
+    """Load every supported file under data_dir (recursively).
+
+    ``source`` is the path relative to data_dir (POSIX style), so files with
+    the same name in different folders stay distinguishable in citations.
+    """
     docs: list[Document] = []
     for path in sorted(data_dir.rglob("*")):
         if path.suffix.lower() not in SUPPORTED or not path.is_file():
             continue
+        source = path.relative_to(data_dir).as_posix()
         if path.suffix.lower() == ".pdf":
-            docs.extend(_load_pdf(path))
+            docs.extend(_load_pdf(path, source))
         else:
             text = path.read_text(encoding="utf-8")
-            docs.append(Document(page_content=text, metadata={"source": path.name}))
+            docs.append(Document(page_content=text, metadata={"source": source}))
     return docs
 
 

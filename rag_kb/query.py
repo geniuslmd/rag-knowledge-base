@@ -23,10 +23,15 @@ from .store import load_store
 
 
 def format_citation(doc: Document, number: int) -> str:
-    """One-line citation label, e.g. ``[2] rag-basics.md (chunk 3)``."""
+    """One-line citation label, e.g. ``[2] rag-basics.md (chunk 3)``.
+
+    PDF chunks also show the 1-based page: ``[1] docs/guide.pdf p.4 (chunk 7)``.
+    """
     source = doc.metadata.get("source", "unknown")
     chunk = doc.metadata.get("chunk", "?")
-    return f"[{number}] {source} (chunk {chunk})"
+    page = doc.metadata.get("page")
+    page_label = f" p.{page + 1}" if isinstance(page, int) else ""
+    return f"[{number}] {source}{page_label} (chunk {chunk})"
 
 
 def format_extractive_answer(question: str, docs: list[Document]) -> str:
