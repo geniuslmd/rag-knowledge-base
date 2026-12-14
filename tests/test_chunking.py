@@ -126,3 +126,27 @@ def test_tiny_tail_is_merged_into_previous_chunk():
     chunks = chunker.split_text(text)
     assert not any(c == "End." for c in chunks)
     assert chunks[-1].endswith("End.")
+
+
+def test_hash_lines_inside_code_fences_are_not_headings():
+    text = "# Title\n\nIntro.\n\n```bash\n# install\npip install x\n```\n\n## Next\n\nBody."
+    sections = split_sections(unwrap_lines(text))
+    assert len(sections) == 2
+    assert "```bash\n# install\npip install x\n```" in sections[0]
+    assert sections[1].startswith("## Next")
+
+
+def test_closing_quotes_stay_with_their_sentence():
+    assert split_sentences("他说：“今天下雨了。”然后走了。") == ["他说：“今天下雨了。”", "然后走了。"]
+    assert split_sentences("「“はい。”」次へ") == ["「“はい。”」", "次へ"]
+    assert split_sentences("【注意！】以上") == ["【注意！】", "以上"]
+    assert split_sentences('He said "Stop." Then left.') == ['He said "Stop."', " Then left."]
+
+
+def test_later_chunks_of_a_section_repeat_the_heading():
+    body = " ".join(f"Fact {i} is about embeddings and vector search." for i in range(40))
+    chunks = split_documents([Document(page_content=f"## Vector facts\n\n{body}",
+                                       metadata={"source": "x"})])
+    assert len(chunks) > 2
+    assert all(c.page_content.startswith("## Vector facts\n") for c in chunks)
+    assert all(_model_length(c.page_content) <= SETTINGS.chunk_tokens for c in chunks)
