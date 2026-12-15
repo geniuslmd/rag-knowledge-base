@@ -70,3 +70,10 @@ def test_lock_is_closed_under_dependencies():
                 if canonicalize_name(req.name) not in pins:
                     missing.add(f"{name} -> {req.name}")
     assert not missing, sorted(missing)
+
+
+def test_ci_model_cache_key_names_the_pinned_revision():
+    from rag_kb.config import DEFAULT_MODEL_REVISION
+
+    workflow = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
+    assert f"MiniLM-L12-v2-{DEFAULT_MODEL_REVISION}" in workflow

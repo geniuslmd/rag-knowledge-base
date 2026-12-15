@@ -131,14 +131,16 @@ python -m rag_kb.query "What is RAG?" --mode llm
 ```bash
 pytest                        # 全テスト
 pytest -m "not integration"   # モデル重みを使わないテスト（トークナイザ約9MBのみ取得）
-ruff check .
+ruff check . && ruff format --check .
 ```
 
 テストは実際の `build_index` → `load_index` → 検索 / `ask` / `run_eval` を通しで
 実行し、チャンク分割はシード付きのファズテストでも確認しています。
-`.github/workflows/tests.yml` は main への push と pull request で
-Python 3.12 / 3.13 の ruff と `pytest -m "not integration"` を実行する設定です
-（このリポジトリではまだ GitHub 上で実行していません）。
+`.github/workflows/tests.yml` は main への push と pull request で、
+Python 3.12 / 3.13 の `ruff check`・`ruff format --check`・`pytest -m "not integration"`
+と、モデルをキャッシュした `pytest -m integration`（dense と hybrid の README の
+数値を含む）を実行する設定です。このリポジトリではまだ GitHub 上で実行して
+いないので、ワークフロー自体が通るかは未確認です。
 
 ---
 
