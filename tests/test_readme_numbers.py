@@ -15,6 +15,7 @@ from rag_kb.evaluate import (
     SPLITS,
     compare,
     format_comparison,
+    format_overlap,
     format_report,
     run_eval,
 )
@@ -73,7 +74,7 @@ def _row(label, cells) -> str:
 def _check(evaluate, backend, retriever):
     result = evaluate(backend, retriever)
     s = result["summary"]
-    for metric, column in (("Recall@4", "recall"), ("MRR@4", "rr")):
+    for metric, column in (("Hit@4", "hit"), ("MRR@4", "rr")):
         table = _table(metric)
         assert table[0] == HEADER.format(metric, *(s[name]["n"] for name in SPLITS))
         cells = [
@@ -100,6 +101,10 @@ def test_readme_bm25_numbers(evaluate):
     _check(evaluate, "hashing", "bm25")
 
 
+def test_eval_readme_lexical_overlap(evaluate):
+    assert format_overlap(evaluate("hashing", "bm25")) in EVAL_README
+
+
 @pytest.mark.integration
 @pytest.mark.parametrize("retriever", ["dense", "hybrid"])
 def test_readme_default_model_numbers(evaluate, retriever):
@@ -121,5 +126,5 @@ def test_eval_readme_fusion_depth_table(evaluate):
     assert FUSION_DEPTHS[-1] == evaluate("hf", "dense")["n_chunks"]  # the whole index
     for depth in FUSION_DEPTHS:
         s = evaluate("hf", "hybrid", depth)["summary"]
-        cells = [f"{s[name]['recall']:.3f} / {s[name]['rr']:.3f}" for name in SPLITS]
+        cells = [f"{s[name]['hit']:.3f} / {s[name]['rr']:.3f}" for name in SPLITS]
         assert _row(str(depth), cells) in EVAL_README
