@@ -23,6 +23,21 @@ def test_documents_also_index_every_cjk_character():
     assert tokenize("春") == ["春"]
 
 
+def test_words_keep_non_ascii_letters():
+    assert tokenize("Café au lait, naïve façade") == ["café", "au", "lait", "naïve", "façade"]
+    assert tokenize("create_agent v1.2") == ["create", "agent", "v1", "2"]
+
+
+def test_hangul_is_indexed_like_other_cjk_scripts():
+    assert tokenize("한국어 검색", query=True) == ["한국", "국어", "검색"]
+
+
+def test_nakaguro_separates_words_and_the_long_vowel_mark_is_no_token():
+    assert tokenize("ベクトル・データ", query=True) == ["ベク", "クト", "トル", "デー", "ータ"]
+    assert tokenize("データ") == ["デ", "タ", "デー", "ータ"]
+    assert tokenize("・ー", query=True) == []
+
+
 def test_tokenize_normalises_width_and_case():
     assert tokenize("ＢＭ２５ ｶﾀｶﾅ", query=True) == ["bm25", "カタ", "タカ", "カナ"]
 

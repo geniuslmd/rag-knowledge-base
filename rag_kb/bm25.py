@@ -5,9 +5,13 @@ A small own implementation rather than a dependency: the whole scorer is
 a few dozen lines, it needs no fitted state beyond the chunk texts already
 stored in the index, and it breaks ties by chunk id like the dense search.
 
-Tokens: NFKC-normalised, lower-cased Latin/digit words, plus overlapping
-character bigrams for runs of kana and Han (CJK text has no spaces, so
-bigrams are the usual dictionary-free way to index it). Documents also
+Tokens: NFKC-normalised, lower-cased words of letters and digits in any
+script that separates words with spaces (café, naïve), plus overlapping
+character bigrams for runs of kana, Han and Hangul (bigrams are the usual
+dictionary-free way to index text without spaces, and Korean words are
+long enough that bigrams also match their inflected forms). The katakana
+middle dot ・ separates words; the long-vowel mark ー belongs to the word
+it lengthens and is never a token on its own. Documents also
 index every CJK character on its own, so that a one-character query run
 such as 「秋」 can match "秋に" in a document. Queries use bigrams, and a
 unigram only for a one-character run: a bigram already requires both of
@@ -23,8 +27,13 @@ import re
 import unicodedata
 from collections import Counter, defaultdict
 
-_WORD = re.compile(r"[a-z0-9]+")
-_CJK_RUN = re.compile(r"[぀-ヿ㐀-䶿一-鿿豈-﫿]+")
+_WORD = re.compile(r"[^\W_]+")
+# Kana (without the middle dot U+30FB), Han, Hangul syllables and jamo.
+_CJK_RUN = re.compile(
+    "[\u3040-\u30fa\u30fc-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff"
+    "\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]+"
+)
+_LONG_VOWEL = "\u30fc"  # ー
 
 RRF_K = 60  # the constant from the original RRF paper (Cormack et al., 2009)
 
@@ -32,10 +41,11 @@ RRF_K = 60  # the constant from the original RRF paper (Cormack et al., 2009)
 def tokenize(text: str, *, query: bool = False) -> list[str]:
     """Index tokens of a document, or with ``query=True`` the tokens to search for."""
     text = unicodedata.normalize("NFKC", text).lower()
-    tokens = _WORD.findall(text)
+    tokens = _WORD.findall(_CJK_RUN.sub(" ", text))
     for run in _CJK_RUN.findall(text):
         bigrams = [run[i : i + 2] for i in range(len(run) - 1)]
-        tokens.extend(bigrams if query and bigrams else list(run) + bigrams)
+        unigrams = [char for char in run if char != _LONG_VOWEL]
+        tokens.extend(bigrams if query and bigrams else unigrams + bigrams)
     return tokens
 
 
