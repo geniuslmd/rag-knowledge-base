@@ -76,6 +76,14 @@ def test_reciprocal_rank_fusion():
     assert fused == ["y", "x", "w"]
 
 
+def test_fusion_ties_go_to_the_better_rank_in_the_first_list():
+    # Disjoint lists tie in pairs (1/61, 1/61, 1/62, 1/62). The first list
+    # (dense, in hybrid search) wins each tie, not the alphabetically first id.
+    assert reciprocal_rank_fusion([["z", "y"], ["a", "b"]], k=4) == ["z", "a", "y", "b"]
+    # Items only in later lists keep their order there.
+    assert reciprocal_rank_fusion([["m"], ["z", "a"], ["b", "y"]], k=5) == ["m", "z", "b", "a", "y"]
+
+
 @pytest.mark.parametrize("retriever", ["dense", "bm25", "hybrid"])
 def test_every_retriever_finds_the_obvious_chunk(tiny_corpus, tmp_path, retriever):
     ingest.build_index(tiny_corpus, tmp_path / "index", HASHING)

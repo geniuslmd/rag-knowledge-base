@@ -86,9 +86,17 @@ class BM25:
 
 
 def reciprocal_rank_fusion(rankings: list[list[str]], k: int, c: int = RRF_K) -> list[str]:
-    """Fuse ranked id lists: score(id) = sum over lists of 1 / (c + rank)."""
+    """Fuse ranked id lists: score(id) = sum over lists of 1 / (c + rank).
+
+    Equal scores are common (two disjoint lists tie in pairs: 1/61 and 1/61,
+    1/62 and 1/62, ...). They are broken by the rank in the first list, then
+    in the next, so the first list (dense, in hybrid search) wins each tie;
+    the id only separates items that are tied everywhere.
+    """
     scores: dict[str, float] = defaultdict(float)
-    for ranking in rankings:
+    ranks: dict[str, list[float]] = defaultdict(lambda: [math.inf] * len(rankings))
+    for position, ranking in enumerate(rankings):
         for rank, item in enumerate(ranking, start=1):
             scores[item] += 1.0 / (c + rank)
-    return sorted(scores, key=lambda i: (-round(scores[i], 12), i))[:k]
+            ranks[item][position] = rank
+    return sorted(scores, key=lambda i: (-round(scores[i], 12), ranks[i], i))[:k]
