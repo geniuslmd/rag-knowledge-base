@@ -1,9 +1,11 @@
 import math
 
 import pytest
+from langchain_core.documents import Document
 
 from rag_kb import ingest
 from rag_kb.bm25 import BM25, reciprocal_rank_fusion, tokenize
+from rag_kb.errors import ConfigError
 from rag_kb.store import load_index
 
 from .conftest import HASHING
@@ -67,3 +69,31 @@ def test_every_retriever_finds_the_obvious_chunk(tiny_corpus, tmp_path, retrieve
     with load_index(tmp_path / "index") as index:
         hits = index.search("passengers between cities", 1, retriever)
     assert [h.id for h in hits] == ["trains.md#1"]
+
+
+def _fake_rankings(index, dense_order, lexical_order):
+    """Make the index's dense and BM25 searches return fixed rankings."""
+    docs = {i: Document(id=i, page_content=i) for i in dense_order}
+    index.dense = lambda query, k: [docs[i] for i in dense_order[:k]]
+    index.bm25 = lambda query, k: [docs[i] for i in lexical_order[:k]]
+
+
+def test_hybrid_fuses_the_two_top_k_lists(tiny_corpus, tmp_path):
+    ingest.build_index(tiny_corpus, tmp_path / "index", HASHING)
+    with load_index(tmp_path / "index") as index:
+        # BM25 matches only three chunks. Fusing them with the full dense
+        # ranking put c first (1/63 + 1/63 beats a's 1/61), although c is in
+        # neither retriever's top 2.
+        _fake_rankings(index, ["a", "b", "c", "d", "e", "f"], ["f", "e", "c"])
+        assert [d.id for d in index.hybrid("q", 2)] == ["a", "f"]
+
+
+def test_fusion_depth_must_cover_k_and_needs_hybrid(tiny_corpus, tmp_path):
+    ingest.build_index(tiny_corpus, tmp_path / "index", HASHING)
+    with load_index(tmp_path / "index") as index:
+        _fake_rankings(index, ["a", "b", "c", "d", "e", "f"], ["f", "e", "c"])
+        assert [d.id for d in index.search("q", 2, "hybrid", fusion_depth=6)] == ["c", "f"]
+        with pytest.raises(ConfigError, match="at least k"):
+            index.hybrid("q", 2, depth=1)
+        with pytest.raises(ConfigError, match="only applies to the hybrid"):
+            index.search("q", 1, "dense", fusion_depth=4)

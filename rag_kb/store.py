@@ -19,7 +19,7 @@ from langchain_core.embeddings import Embeddings
 from .bm25 import BM25, reciprocal_rank_fusion
 from .config import IndexSettings, check_k, check_retriever
 from .embeddings import get_embeddings
-from .errors import IndexNotFoundError
+from .errors import ConfigError, IndexNotFoundError
 
 # Written by ingest.build_index into every index directory. It records the
 # settings the index was built with, so queries always embed with the same
@@ -27,8 +27,6 @@ from .errors import IndexNotFoundError
 # later rebuild to replace.
 MARKER = ".rag_kb_index.json"
 MARKER_FORMAT = 2
-# How many candidates each list contributes to hybrid fusion.
-FUSION_DEPTH = 50
 
 
 def chunk_id(doc: Document) -> str:
@@ -163,18 +161,34 @@ class Index:
             self._bm25 = BM25([c.id for c in chunks], [c.page_content for c in chunks])
         return [self._by_id[i] for i in self._bm25.search(query, check_k(k))]
 
-    def hybrid(self, query: str, k: int) -> list[Document]:
-        """Reciprocal rank fusion (k=60) of the dense and BM25 rankings."""
-        depth = max(check_k(k), FUSION_DEPTH)
+    def hybrid(self, query: str, k: int, depth: int | None = None) -> list[Document]:
+        """Reciprocal rank fusion (c=60) of the dense and BM25 top-``depth`` lists.
+
+        The depth defaults to k: each retriever contributes the list it would
+        return on its own, and fusion re-ranks their union. Both lists then
+        have the same length (BM25's is shorter only if fewer chunks match),
+        so a chunk cannot win just by being in the list that stops early. A
+        dense list as long as the corpus has no such cut-off: every chunk is
+        in it, and any BM25 match outranks every chunk only dense found.
+        """
+        k = check_k(k)
+        depth = k if depth is None else check_k(depth)
+        if depth < k:
+            raise ConfigError(f"The fusion depth ({depth}) must be at least k ({k}).")
         dense = self.dense(query, depth)
         lexical = self.bm25(query, depth)
         by_id = {d.id: d for d in dense + lexical}
         fused = reciprocal_rank_fusion([[d.id for d in dense], [d.id for d in lexical]], k)
         return [by_id[i] for i in fused]
 
-    def search(self, query: str, k: int, retriever: str = "dense") -> list[Document]:
-        method = {"dense": self.dense, "bm25": self.bm25, "hybrid": self.hybrid}
-        return method[check_retriever(retriever)](query, k)
+    def search(
+        self, query: str, k: int, retriever: str = "dense", fusion_depth: int | None = None
+    ) -> list[Document]:
+        if check_retriever(retriever) == "hybrid":
+            return self.hybrid(query, k, fusion_depth)
+        if fusion_depth is not None:
+            raise ConfigError("A fusion depth only applies to the hybrid retriever.")
+        return {"dense": self.dense, "bm25": self.bm25}[retriever](query, k)
 
 
 def load_index(index_dir: Path) -> Index:
