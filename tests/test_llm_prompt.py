@@ -53,6 +53,16 @@ def test_cited_numbers_parses_single_and_grouped_brackets():
     assert cited_numbers("A [2]. B [1, 3]. C [2].") == [2, 1, 3]
 
 
+def test_cited_numbers_expands_ranges():
+    assert cited_numbers("A [1-3]. B [4–5, 7].") == [1, 2, 3, 4, 5, 7]
+
+
+def test_four_digit_numbers_in_brackets_are_not_citations():
+    # A year such as [2020] is not a passage id and must not trigger a warning.
+    assert cited_numbers("Released [2020], see [1].") == [1]
+    assert citation_warnings("Released in [2020] [1].", 2) == []
+
+
 def test_citation_warnings():
     assert citation_warnings("Yes [1] and [2].", 2) == []
     assert "[7]" in citation_warnings("Yes [1] and [7].", 2)[0]

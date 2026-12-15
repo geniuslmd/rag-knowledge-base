@@ -59,7 +59,10 @@ SYSTEM_PROMPT = (
     "Answer in the language of the question."
 )
 _DOC_TAG = re.compile(r"<(/?)(doc\b)", re.IGNORECASE)
-_CITATION = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
+# A citation is a bracket of passage ids or id ranges: [1], [1, 3], [1-3].
+# Ids have at most three digits, so a year such as [2020] is not a citation.
+_CITED_ID = r"\d{1,3}(?:\s*[-–]\s*\d{1,3})?"
+_CITATION = re.compile(rf"\[({_CITED_ID}(?:\s*,\s*{_CITED_ID})*)\]")
 
 
 def _attr(value: object) -> str:
@@ -77,12 +80,14 @@ def format_context(docs: list[Document]) -> str:
 
 
 def cited_numbers(answer: str) -> list[int]:
-    """Bracketed citation numbers in order of first use: "[1]", "[2, 3]"."""
+    """Bracketed citation numbers in order of first use: "[1]", "[2, 3]", "[1-3]"."""
     numbers: list[int] = []
     for match in _CITATION.finditer(answer):
         for part in match.group(1).split(","):
-            if int(part) not in numbers:
-                numbers.append(int(part))
+            first, _, last = part.replace("–", "-").partition("-")
+            for number in range(int(first), int(last or first) + 1):
+                if number not in numbers:
+                    numbers.append(number)
     return numbers
 
 
