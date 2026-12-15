@@ -37,7 +37,8 @@ class BM25:
         self.k1, self.b = k1, b
         self.docs = [Counter(tokenize(t)) for t in texts]
         self.lengths = [sum(d.values()) for d in self.docs]
-        self.avg_length = sum(self.lengths) / len(self.lengths) if self.lengths else 0.0
+        # With no tokens in any document nothing can match; 1.0 avoids 0 / 0.
+        self.avg_length = sum(self.lengths) / len(self.lengths) if any(self.lengths) else 1.0
         df = Counter(term for doc in self.docs for term in doc)
         n = len(self.docs)
         # Non-negative IDF variant (as in Lucene).
