@@ -13,6 +13,7 @@ from rag_kb.evaluate import (
     recall_at_k,
     reciprocal_rank,
     run_eval,
+    shares_han_word,
 )
 
 
@@ -97,7 +98,7 @@ def test_glossed_cross_lingual_questions_are_scored_separately(
          "passages": ["sleeping many hours a day"]},
     ])
     summary = run_eval(questions, k=1, index_dir=tmp_path / "index")["summary"]
-    assert [summary[s]["n"] for s in SPLITS] == [3, 1, 1, 1]
+    assert [summary[s]["n"] for s in SPLITS] == [3, 1, 1, 0, 1]
 
 
 def test_same_language_question_tagged_as_glossed_is_an_error(
@@ -108,7 +109,7 @@ def test_same_language_question_tagged_as_glossed_is_an_error(
         {"question": "Do cats sleep?", "source": "cats.md",
          "passages": ["sleeping many hours a day"], "gloss": True},
     ])
-    with pytest.raises(ValueError, match="tagged as glossed"):
+    with pytest.raises(ValueError, match="tagged as gloss"):
         run_eval(questions, k=1, index_dir=tmp_path / "index")
 
 
@@ -125,6 +126,24 @@ def test_same_language_question_tagged_as_glossed_is_an_error(
 )
 def test_is_glossed(question, document, glossed):
     assert is_glossed(question, document) is glossed
+
+
+@pytest.mark.parametrize(
+    ("question", "document", "shared"),
+    [
+        ("日本的梅雨大约在什么时候？", "6月頃には梅雨があります。", True),
+        ("冬至の日に何を食べますか？", "冬至这一天，北方人吃饺子。", True),
+        # One shared character (冬) is not a shared word.
+        ("冬天喜欢做什么？", "冬はスキーが人気です。", False),
+        # Same spelling only after NFKC (CJK compatibility ideograph U+F9F4 for 林).
+        ("\uf9f4木的季节", "林木の季節です。", True),
+        # Only Chinese <-> Japanese pairs count.
+        ("梅雨是什么？", "梅雨是一个季节。", False),
+        ("What is tsuyu?", "梅雨があります。", False),
+    ],
+)
+def test_shares_han_word(question, document, shared):
+    assert shares_han_word(question, document) is shared
 
 
 def test_run_eval_rejects_a_passage_no_chunk_contains(hashing_backend, tiny_corpus, tmp_path):

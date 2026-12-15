@@ -9,8 +9,9 @@ import json
 import pytest
 
 from rag_kb import config, ingest
+from rag_kb.bm25 import tokenize
 from rag_kb.errors import ConfigError, IndexNotFoundError
-from rag_kb.evaluate import DEFAULT_QUESTIONS, is_glossed, run_eval
+from rag_kb.evaluate import DEFAULT_QUESTIONS, is_glossed, run_eval, shares_han_word
 from rag_kb.query import ask
 from rag_kb.store import read_marker
 
@@ -71,19 +72,45 @@ def test_bundled_eval_runs_on_every_question(bundled_hashing_eval):
 
 def test_bundled_eval_covers_every_split_and_language_pair(bundled_hashing_eval):
     summary = bundled_hashing_eval["summary"]
-    assert summary["cross-lingual clean"]["n"] >= 12
+    assert summary["cross-lingual clean"]["n"] >= 8
+    assert summary["cross-lingual shared-kanji"]["n"] >= 4
     assert summary["cross-lingual glossed"]["n"] >= 8
     assert sum(summary[s]["n"] for s in summary if s != "all") == summary["all"]["n"]
     pairs = bundled_hashing_eval["pairs"]
     assert len(pairs) == 9 and all(p["n"] >= 3 for p in pairs.values())
 
 
-def test_bundled_gloss_tags_follow_the_rule():
+def _bundled_items_and_docs():
     items = json.loads(DEFAULT_QUESTIONS.read_text(encoding="utf-8"))
     docs = {p.name: p.read_text(encoding="utf-8") for p in config.DEFAULT_DATA_DIR.glob("*.md")}
+    return items, docs
+
+
+@pytest.mark.parametrize(
+    ("tag", "rule"), [("gloss", is_glossed), ("shared_kanji", shares_han_word)]
+)
+def test_bundled_tags_follow_the_rule(tag, rule):
+    items, docs = _bundled_items_and_docs()
     wrong = [i["question"] for i in items
-             if bool(i.get("gloss")) != is_glossed(i["question"], docs[i["source"]])]
+             if bool(i.get(tag)) != rule(i["question"], docs[i["source"]])]
     assert wrong == []
+
+
+def test_clean_cross_lingual_questions_share_no_bm25_token_with_their_document(
+    bundled_hashing_eval,
+):
+    # "Clean" must mean that a lexical retriever has nothing to match.
+    items, docs = _bundled_items_and_docs()
+    split = {r["question"]: r["split"] for r in bundled_hashing_eval["rows"]}
+    shared = {
+        i["question"]: sorted(
+            set(tokenize(i["question"], query=True)) & set(tokenize(docs[i["source"]]))
+        )
+        for i in items
+        if split[i["question"]] == "cross-lingual clean"
+    }
+    assert len(shared) >= 8
+    assert {q: t for q, t in shared.items() if t} == {}
 
 
 def test_bundled_eval_separates_retrieval_from_random(bundled_hashing_eval):

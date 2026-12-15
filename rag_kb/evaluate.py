@@ -17,11 +17,19 @@ number of chunks and of relevant chunks per question. A passage that no
 chunk contains (a typo, or a passage cut in two by the chunker) is an
 error, not a silent zero.
 
-Scores are split into same-language questions, clean cross-lingual
-questions, and "glossed" cross-lingual questions, which quote a term from
-the document verbatim (e.g. a Chinese question with "(checkpointer)" for
-an English document) and so can be matched lexically. Glosses are tagged
-in the data (``"gloss": true``); ``is_glossed`` is the rule they follow.
+Cross-lingual questions are split by whether they share text with the
+document, i.e. whether a lexical retriever can match them at all:
+
+- "glossed": the question quotes a term of the document verbatim, e.g. a
+  Chinese question with "(checkpointer)" for an English document. Tagged
+  in the data (``"gloss": true``); ``is_glossed`` is the rule.
+- "shared-kanji": a Chinese question for a Japanese document or the other
+  way round that shares a word of two or more Han characters with it
+  (梅雨, 温泉, 冬至), which character bigrams match without any
+  translation. Tagged as ``"shared_kanji": true``; ``shares_han_word`` is
+  the rule.
+- "clean": neither. A test checks that these share no BM25 query token
+  with their document.
 
 Usage:
     python -m rag_kb.evaluate [--questions eval/questions.json] [-k 4]
@@ -34,6 +42,7 @@ import argparse
 import json
 import re
 import sys
+import unicodedata
 from collections import defaultdict
 from math import comb
 from pathlib import Path
@@ -50,7 +59,14 @@ _HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]")
 _LATIN_TERM = re.compile(r"[A-Za-z][A-Za-z0-9_@-]{2,}")
 _CJK_TERM = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]{2,}")
 _PAREN_TERM = re.compile(r"[（(]([^）)]+)[）)]")
-SPLITS = ("all", "same-language", "cross-lingual clean", "cross-lingual glossed")
+_HAN_PAIR = re.compile(r"(?=([\u3400-\u4dbf\u4e00-\u9fff]{2}))")
+SPLITS = (
+    "all",
+    "same-language",
+    "cross-lingual clean",
+    "cross-lingual shared-kanji",
+    "cross-lingual glossed",
+)
 
 
 def detect_language(text: str) -> str:
@@ -83,6 +99,22 @@ def is_glossed(question: str, document: str) -> bool:
     if d_lang != "en":
         return any(term in document for term in _PAREN_TERM.findall(question))
     return False
+
+
+def shares_han_word(question: str, document: str) -> bool:
+    """Does a Chinese/Japanese question share a Han word with a document in the other?
+
+    True if two adjacent Han characters of the question also appear together
+    in the document (after NFKC, as in BM25), e.g. 梅雨 or 冬至, which are
+    written the same in both languages. Single shared characters are not
+    counted: nearly every Chinese/Japanese pair has some, and BM25 queries
+    use them only for one-character runs.
+    """
+    if {detect_language(question), detect_language(document)} != {"zh", "ja"}:
+        return False
+    question = unicodedata.normalize("NFKC", question)
+    document = unicodedata.normalize("NFKC", document)
+    return any(pair in document for pair in _HAN_PAIR.findall(question))
 
 
 def squash(text: str) -> str:
@@ -179,6 +211,7 @@ def _run(index: Index, questions_path: Path, k: int, retriever: str) -> dict:
                 "q_lang": detect_language(item["question"]),
                 "doc_lang": doc_language[item["source"]],
                 "gloss": bool(item.get("gloss", False)),
+                "shared_kanji": bool(item.get("shared_kanji", False)),
                 # Passages that no single chunk contains together.
                 "multi_chunk": len(relevant_sets) > 1
                 and not set.intersection(*relevant_sets),
@@ -191,11 +224,16 @@ def _run(index: Index, questions_path: Path, k: int, retriever: str) -> dict:
         )
     for row in rows:
         row["cross_lingual"] = row["q_lang"] != row["doc_lang"]
-        if row["gloss"] and not row["cross_lingual"]:
-            raise EvalDataError(f"Same-language question tagged as glossed: {row['question']!r}")
+        for tag in ("gloss", "shared_kanji"):
+            if row[tag] and not row["cross_lingual"]:
+                raise EvalDataError(
+                    f"Same-language question tagged as {tag}: {row['question']!r}"
+                )
         row["split"] = (
             "same-language" if not row["cross_lingual"]
-            else "cross-lingual glossed" if row["gloss"] else "cross-lingual clean"
+            else "cross-lingual glossed" if row["gloss"]
+            else "cross-lingual shared-kanji" if row["shared_kanji"]
+            else "cross-lingual clean"
         )
     groups = {name: [r for r in rows if name == "all" or r["split"] == name] for name in SPLITS}
     pairs = defaultdict(list)
@@ -244,11 +282,15 @@ def main() -> None:
             print(
                 f"R@{k}={row['recall']:.2f} RR={row['rr']:.2f} "
                 f"(random {row['random_recall']:.2f}/{row['random_rr']:.2f}) "
-                f"[{row['q_lang']}->{row['doc_lang']}{', gloss' if row['gloss'] else ''}] "
+                f"[{row['q_lang']}->{row['doc_lang']}{_tags(row)}] "
                 f"{row['question']}\n    -> {row['retrieved']}"
             )
         print()
     print(format_report(result))
+
+
+def _tags(row: dict) -> str:
+    return "".join(f", {tag}" for tag in ("gloss", "shared_kanji") if row[tag])
 
 
 def format_report(result: dict) -> str:
@@ -261,10 +303,10 @@ def format_report(result: dict) -> str:
         f"{result['n_chunks']} chunks from {result['n_documents']} documents"
     ]
     for table in (result["summary"], result["pairs"]):
-        lines.append(f"{'subset':<23}{'n':>4}  {'Recall@' + str(k):>15}  {'MRR@' + str(k):>15}")
+        lines.append(f"{'subset':<27}{'n':>4}  {'Recall@' + str(k):>15}  {'MRR@' + str(k):>15}")
         for name, s in table.items():
             lines.append(
-                f"{name:<23}{s['n']:>4}  "
+                f"{name:<27}{s['n']:>4}  "
                 f"{s['recall']:.3f} (rnd {s['random_recall']:.3f})  "
                 f"{s['rr']:.3f} (rnd {s['random_rr']:.3f})"
             )
