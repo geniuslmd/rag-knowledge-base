@@ -80,12 +80,14 @@ def format_context(docs: list[Document]) -> str:
 
 
 def cited_numbers(answer: str) -> list[int]:
-    """Bracketed citation numbers in order of first use: "[1]", "[2, 3]", "[1-3]"."""
+    """Bracketed citation numbers in order of first use: "[1]", "[2, 3]", "[1-3]", "[3-1]"."""
     numbers: list[int] = []
     for match in _CITATION.finditer(answer):
         for part in match.group(1).split(","):
             first, _, last = part.replace("–", "-").partition("-")
-            for number in range(int(first), int(last or first) + 1):
+            start, end = int(first), int(last or first)
+            step = 1 if end >= start else -1  # [9-1] reads as 9, 8, ..., 1
+            for number in range(start, end + step, step):
                 if number not in numbers:
                     numbers.append(number)
     return numbers

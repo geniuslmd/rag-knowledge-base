@@ -57,6 +57,14 @@ def test_cited_numbers_expands_ranges():
     assert cited_numbers("A [1-3]. B [4–5, 7].") == [1, 2, 3, 4, 5, 7]
 
 
+def test_a_reversed_range_is_expanded_in_its_own_order():
+    assert cited_numbers("A [3-1].") == [3, 2, 1]
+    assert citation_warnings("A [9-1].", 4) == [
+        "Warning: the answer cites [9], [8], [7], [6], [5], which is not among the "
+        "4 retrieved passages."
+    ]
+
+
 def test_four_digit_numbers_in_brackets_are_not_citations():
     # A year such as [2020] is not a passage id and must not trigger a warning.
     assert cited_numbers("Released [2020], see [1].") == [1]
