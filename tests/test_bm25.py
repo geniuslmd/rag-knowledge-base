@@ -9,14 +9,26 @@ from rag_kb.store import load_index
 from .conftest import HASHING
 
 
-def test_tokenize_words_and_cjk_bigrams():
-    assert tokenize("LangGraph の検査点") == ["langgraph", "の検", "検査", "査点"]
-    assert tokenize("温泉") == ["温泉"]
+def test_query_tokens_are_words_and_cjk_bigrams():
+    assert tokenize("LangGraph の検査点", query=True) == ["langgraph", "の検", "検査", "査点"]
+    assert tokenize("温泉", query=True) == ["温泉"]
+    # A one-character run has no bigram; it is searched as a unigram.
+    assert tokenize("春", query=True) == ["春"]
+
+
+def test_documents_also_index_every_cjk_character():
+    assert tokenize("BM25 の検査") == ["bm25", "の", "検", "査", "の検", "検査"]
     assert tokenize("春") == ["春"]
 
 
 def test_tokenize_normalises_width_and_case():
-    assert tokenize("ＢＭ２５ ｶﾀｶﾅ") == ["bm25", "カタ", "タカ", "カナ"]
+    assert tokenize("ＢＭ２５ ｶﾀｶﾅ", query=True) == ["bm25", "カタ", "タカ", "カナ"]
+
+
+def test_one_character_cjk_query_matches_inside_longer_runs():
+    bm = BM25(["autumn", "spring"], ["秋になると紅葉が美しい。", "春は桜の季節です。"])
+    assert bm.search("秋", 5) == ["autumn"]
+    assert bm.search("秋は？", 5) == []  # bigrams only: 秋は is in neither
 
 
 def test_bm25_matches_the_formula():

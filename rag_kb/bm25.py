@@ -7,7 +7,13 @@ stored in the index, and it breaks ties by chunk id like the dense search.
 
 Tokens: NFKC-normalised, lower-cased Latin/digit words, plus overlapping
 character bigrams for runs of kana and Han (CJK text has no spaces, so
-bigrams are the usual dictionary-free way to index it).
+bigrams are the usual dictionary-free way to index it). Documents also
+index every CJK character on its own, so that a one-character query run
+such as 「秋」 can match "秋に" in a document. Queries use bigrams, and a
+unigram only for a one-character run: a bigram already requires both of
+its characters, and querying the unigrams of longer runs as well would
+mostly add matches on single characters that Chinese and Japanese text
+share without sharing a word (日, 本, 人).
 """
 
 from __future__ import annotations
@@ -23,11 +29,13 @@ _CJK_RUN = re.compile(r"[぀-ヿ㐀-䶿一-鿿豈-﫿]+")
 RRF_K = 60  # the constant from the original RRF paper (Cormack et al., 2009)
 
 
-def tokenize(text: str) -> list[str]:
+def tokenize(text: str, *, query: bool = False) -> list[str]:
+    """Index tokens of a document, or with ``query=True`` the tokens to search for."""
     text = unicodedata.normalize("NFKC", text).lower()
     tokens = _WORD.findall(text)
     for run in _CJK_RUN.findall(text):
-        tokens.extend([run[i : i + 2] for i in range(len(run) - 1)] or [run])
+        bigrams = [run[i : i + 2] for i in range(len(run) - 1)]
+        tokens.extend(bigrams if query and bigrams else list(run) + bigrams)
     return tokens
 
 
@@ -45,7 +53,7 @@ class BM25:
         self.idf = {t: math.log(1 + (n - f + 0.5) / (f + 0.5)) for t, f in df.items()}
 
     def score(self, query: str) -> list[float]:
-        terms = set(tokenize(query)) & self.idf.keys()
+        terms = set(tokenize(query, query=True)) & self.idf.keys()
         scores = []
         for doc, length in zip(self.docs, self.lengths, strict=True):
             norm = self.k1 * (1 - self.b + self.b * length / self.avg_length)
