@@ -7,32 +7,52 @@ LangChain 1.x と Chroma で作る、最小構成の RAG ナレッジベース�
 
 > English summary at the bottom.
 
-## 検索評価（2026-12-14 計測）
+## 検索評価（2026-12-15 計測）
 
 9文書・44チャンク、53問（うち 26問が文書と異なる言語の質問）、k=4。
-チャンク単位で採点し、すべての値にランダム検索の期待値を並べています。
-クロスリンガル問題は、文書中の用語をそのまま含む「グロスあり」（例: 中国語の
-質問に「（checkpointer）」と英語の原語を添えたもの）と、含まない「グロスなし」に
-分けて報告します。値は Recall@4 / MRR@4 です。
+チャンク単位で採点し、ランダム検索の期待値を並べています。言語をまたぐ質問は、
+文書と文字列で一致する部分があるかどうかで3つに分けます。
 
-| 検索方式 | 全体 53問 | 同一言語 27問 | クロスリンガル・グロスなし 15問 | グロスあり 11問 |
-|---|---|---|---|---|
-| dense（多言語モデル・既定） | 0.821 / 0.599 | 0.889 / 0.744 | 0.700 / 0.372 | 0.818 / 0.553 |
-| BM25（単語＋CJK 2-gram） | 0.717 / 0.642 | 1.000 / 0.954 | 0.133 / 0.067 | 0.818 / 0.659 |
-| hybrid（RRF, k=60） | 0.679 / 0.599 | 0.889 / 0.870 | 0.133 / 0.089 | 0.909 / 0.629 |
-| hashing（文字 n-gram） | 0.651 / 0.517 | 0.907 / 0.796 | 0.067 / 0.033 | 0.818 / 0.492 |
-| ランダム（期待値） | 0.100 / 0.057 | 0.100 / 0.059 | 0.091 / 0.050 | 0.110 / 0.060 |
+- **手がかりなし**: 文書と共通する語がない。BM25 が照合に使う語（英単語・CJK の
+  2-gram）が文書に一つもないことをテストで確認しています。
+- **共通の漢字語**: 中国語と日本語の間で、2文字以上の同じ漢字語（梅雨、温泉、冬至
+  など）を含む。
+- **グロスあり**: 文書中の語をそのまま含む（例: 中国語の質問に「（checkpointer）」と
+  英語の原語を添えたもの）。
 
-- 同じ言語の質問では BM25 が最も強く（Recall@4 1.000）、言語をまたぎ原語の
-  手がかりもない質問で実用になるのは dense だけです（BM25 0.133、dense 0.700）。
-- 単純な RRF による hybrid は、この評価では dense に勝ちませんでした。グロスなしの
-  クロスリンガル問題では BM25 の結果がほぼ雑音で、等しい重みで融合すると
-  dense が当てていた正解を押し下げます。そのため既定は dense にしています
-  （`--retriever` / `RAG_KB_RETRIEVER` で切替可）。
-- 53問の小さな回帰チェックで、1問で全体の Recall が約 0.02 動きます。
-  ベンチマークではありません。
+角括弧は 95% 区間です（全問が 0 か 1 なら正確な二項区間、それ以外は質問の
+ブートストラップ）。1つのグループは 5〜27問しかないので、区間は広くなります。
 
-採点方法、言語ペア別の表、失敗例の分析、hybrid の設定による差は
+| Recall@4 | 全体 53問 | 同一言語 27問 | 手がかりなし 10問 | 共通の漢字語 5問 | グロスあり 11問 |
+|---|---|---|---|---|---|
+| dense（多言語モデル・既定） | 0.821 [0.72, 0.92] | 0.889 [0.71, 0.98] | 0.850 [0.65, 1.00] | 0.400 [0.05, 0.85] | 0.818 [0.48, 0.98] |
+| BM25（単語＋CJK 2-gram） | 0.717 [0.58, 0.83] | 1.000 [0.87, 1.00] | 0.000 [0.00, 0.31] | 0.400 [0.05, 0.85] | 0.818 [0.48, 0.98] |
+| hybrid（上位4件ずつを RRF） | 0.802 [0.69, 0.91] | 0.963 [0.81, 1.00] | 0.500 [0.19, 0.81] | 0.400 [0.05, 0.85] | 0.864 [0.64, 1.00] |
+| hashing（文字 n-gram） | 0.651 [0.52, 0.77] | 0.907 [0.80, 1.00] | 0.000 [0.00, 0.31] | 0.200 [0.01, 0.72] | 0.818 [0.48, 0.98] |
+| ランダム（期待値） | 0.100 | 0.100 | 0.091 | 0.091 | 0.110 |
+
+| MRR@4 | 全体 53問 | 同一言語 27問 | 手がかりなし 10問 | 共通の漢字語 5問 | グロスあり 11問 |
+|---|---|---|---|---|---|
+| dense（多言語モデル・既定） | 0.599 [0.50, 0.70] | 0.744 [0.60, 0.87] | 0.425 [0.28, 0.58] | 0.267 [0.00, 0.67] | 0.553 [0.33, 0.77] |
+| BM25（単語＋CJK 2-gram） | 0.632 [0.51, 0.75] | 0.954 [0.88, 1.00] | 0.000 [0.00, 0.31] | 0.200 [0.00, 0.40] | 0.614 [0.39, 0.84] |
+| hybrid（上位4件ずつを RRF） | 0.660 [0.55, 0.77] | 0.907 [0.81, 0.98] | 0.208 [0.06, 0.42] | 0.250 [0.00, 0.65] | 0.652 [0.44, 0.85] |
+| hashing（文字 n-gram） | 0.517 [0.40, 0.64] | 0.796 [0.67, 0.91] | 0.000 [0.00, 0.31] | 0.100 [0.00, 0.30] | 0.492 [0.29, 0.70] |
+| ランダム（期待値） | 0.057 | 0.059 | 0.052 | 0.047 | 0.060 |
+
+- **同じ言語の質問では BM25 が最も高い**値でした。dense との差（同じ質問どうしの
+  対応のある差）の区間が 0 を含まないのは MRR@4 だけです。
+- **手がかりなしの質問は、語が一致しないので BM25 と hashing では 1問も取れません**。
+  取れたのは埋め込みを使う dense と hybrid で、hybrid は dense より低く、その差の
+  区間も 0 を含みません。ただし 10問なので dense の値自体の区間は広いままです。
+- **共通の漢字語・グロスありの質問**では値が近く、区間も広いので優劣は言えません。
+- **hybrid**（dense と BM25 それぞれの上位4件を RRF で融合）は dense と比べ、同一言語
+  では順位が上がり、手がかりなしでは下がり、全体では差の区間が 0 をまたぎます。
+  言語をまたぐ質問で崩れない dense を既定にしています（`--retriever` /
+  `RAG_KB_RETRIEVER` で切替可）。以前の版の「hybrid は dense に勝たない」は、
+  融合する件数（50）が索引全体（44チャンク）より多かったことによる偏りでした。
+- 53問の小さな回帰チェックで、ベンチマークではありません。
+
+対応のある差の区間、言語ペア別の表、融合の深さによる差、失敗例は
 [eval/README.md](eval/README.md) にあります。この README の表は
 `tests/test_readme_numbers.py` が実際の評価結果と照合しています。
 
@@ -52,7 +72,7 @@ python -m rag_kb.evaluate                  # 検索評価（-v で1問ずつ、-
 pytest                                     # 統合テストは埋め込みモデル（約470MB）を取得
 ```
 
-`pip install -r requirements-dev.txt -e .` 以降のコマンドは 2026-12-14 に
+`pip install -r requirements-dev.txt -e .` 以降のコマンドは 2026-12-15 に
 Linux（WSL2）・Python 3.12 で実行して確認しました。
 
 LLM モード（任意）:
@@ -80,7 +100,7 @@ python -m rag_kb.query "What is RAG?" --mode llm
   ブロック内の `#` は除く）→ 文（。！？ と .!?、閉じ括弧・引用符を含む）の順に
   分け、1文ずつ重ねます。長い節の2つ目以降のチャンクには節の見出しを付けます。
 - **検索**: dense（埋め込みの近さ）、BM25（自前の約40行、単語と CJK の文字
-  2-gram）、hybrid（両者の順位の RRF）。距離や得点が同じときは chunk id 順で、
+  2-gram）、hybrid（両者の上位 k 件の順位を RRF で融合）。距離や得点が同じときは chunk id 順で、
   索引を作り直しても順位は変わりません。
 - **回答**: 抽出型（既定）は取得したチャンクを出典 `[番号] パス p.ページ (chunk n)`
   付きで表示します。LLM モードはチャンクを `<doc id="n">…</doc>` で区切って
@@ -129,13 +149,19 @@ any paid API key: local multilingual embeddings, an extractive answer mode
 with source citations, and an optional LLM mode. It ships a trilingual
 (EN/ZH/JA) retrieval evaluation: 53 questions over 9 documents / 44 chunks,
 26 of them cross-lingual, scored per chunk with the exact random-retrieval
-baseline printed next to every number. Cross-lingual questions are split
-into "glossed" ones (which quote a document term verbatim, e.g. an English
-term in parentheses in a Chinese question) and clean ones; the table at
-the top gives all four retrievers. On this set BM25 is best on
-same-language questions, only the dense multilingual model works on clean
-cross-lingual ones, and plain RRF fusion does not beat dense, so dense is
-the default. A test re-runs the evaluation and checks the README table.
+baseline printed next to every number and a 95% interval (exact binomial
+when every question scored 0 or 1, else a bootstrap over questions).
+Cross-lingual questions are split by what they share with the document:
+nothing at all (checked against BM25's tokens), a Han word common to
+Chinese and Japanese (梅雨, 冬至), or a quoted document term ("glossed").
+On this set BM25 scores highest on same-language questions; on clean
+cross-lingual ones BM25 and character hashing find nothing and only the
+embedding-based retrievers work. Hybrid search (RRF over each retriever's
+own top k) ranks same-language questions better than dense and clean
+cross-lingual ones worse, with no clear overall difference in paired
+intervals, so dense stays the default. An earlier "hybrid never beats
+dense" result came from fusing lists deeper than the 44-chunk corpus. A
+test re-runs the evaluation and checks the README tables.
 
 Chunks are sized in the embedding model's own tokens (at most 128, its
 `max_seq_length`) and split at headings and sentences; the model and
