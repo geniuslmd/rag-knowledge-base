@@ -67,6 +67,13 @@ def _table(metric: str) -> list[str]:
     return lines[start:end]
 
 
+def _cell(value: float, interval: tuple[float, float]) -> str:
+    """A README table cell; a zero-width interval (every question 0) is a footnote."""
+    if interval[0] == interval[1]:
+        return f"{value:.3f} —†"
+    return f"{value:.3f} [{interval[0]:.2f}, {interval[1]:.2f}]"
+
+
 def _row(label, cells) -> str:
     return f"| {label} | " + " | ".join(cells) + " |"
 
@@ -77,11 +84,7 @@ def _check(evaluate, backend, retriever):
     for metric, column in (("Hit@4", "hit"), ("MRR@4", "rr")):
         table = _table(metric)
         assert table[0] == HEADER.format(metric, *(s[name]["n"] for name in SPLITS))
-        cells = [
-            f"{s[name][column]:.3f} [{s[name][column + '_ci'][0]:.2f}, "
-            f"{s[name][column + '_ci'][1]:.2f}]"
-            for name in SPLITS
-        ]
+        cells = [_cell(s[name][column], s[name][column + "_ci"]) for name in SPLITS]
         assert _row(LABELS[backend, retriever], cells) in table
         # The random baseline does not depend on the retriever.
         random = [f"{s[name]['random_' + column]:.3f}" for name in SPLITS]
