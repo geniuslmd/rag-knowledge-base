@@ -48,9 +48,7 @@ def test_bm25_search_returns_only_matches_with_ties_by_id():
     assert bm.search("absent", 5) == []
 
 
-@pytest.mark.parametrize(
-    ("ids", "texts"), [([], []), (["a"], [""]), (["a", "b"], ["。", "!?"])]
-)
+@pytest.mark.parametrize(("ids", "texts"), [([], []), (["a"], [""]), (["a", "b"], ["。", "!?"])])
 def test_bm25_on_a_corpus_without_tokens_matches_nothing(ids, texts):
     bm = BM25(ids, texts)
     assert bm.score("cat") == [0.0] * len(ids)

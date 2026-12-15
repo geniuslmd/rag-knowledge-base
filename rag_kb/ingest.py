@@ -126,9 +126,7 @@ def _swap_in(new_dir: Path, index_dir: Path) -> None:
     shutil.rmtree(old_dir)
 
 
-def build_index(
-    data_dir: Path, index_dir: Path, settings: IndexSettings | None = None
-) -> int:
+def build_index(data_dir: Path, index_dir: Path, settings: IndexSettings | None = None) -> int:
     settings = settings or IndexSettings.from_env()
     index_dir = Path(index_dir).resolve()
     check_replaceable(index_dir)
@@ -139,9 +137,7 @@ def build_index(
     embeddings = get_embeddings(settings)
     index_dir.parent.mkdir(parents=True, exist_ok=True)
     # Same parent directory, so the final rename stays on one filesystem.
-    build_dir = Path(
-        tempfile.mkdtemp(prefix=f".{index_dir.name}.building-", dir=index_dir.parent)
-    )
+    build_dir = Path(tempfile.mkdtemp(prefix=f".{index_dir.name}.building-", dir=index_dir.parent))
     try:
         write_collection(build_dir, chunks, embeddings, settings.collection)
         # The marker goes in last: a half-built directory never carries it.

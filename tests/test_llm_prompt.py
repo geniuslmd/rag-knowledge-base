@@ -67,8 +67,11 @@ def test_ask_llm_mode_flags_a_citation_to_a_missing_passage(
     ingest.build_index(tiny_corpus, tmp_path / "index")
     calls = []
     out = ask(
-        "passengers between cities", mode="llm", k=2,
-        index_dir=tmp_path / "index", llm=fake_llm("Trains [1], also [5].", calls),
+        "passengers between cities",
+        mode="llm",
+        k=2,
+        index_dir=tmp_path / "index",
+        llm=fake_llm("Trains [1], also [5].", calls),
     )
     assert out.startswith("Trains [1], also [5].")
     assert "[1] trains.md (chunk 1)" in out

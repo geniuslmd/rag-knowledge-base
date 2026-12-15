@@ -141,9 +141,7 @@ class Index:
         embedding = self.embeddings.embed_query(query)
         fetch = min(total, 2 * k)
         while True:
-            hits = self._store.similarity_search_by_vector_with_relevance_scores(
-                embedding, k=fetch
-            )
+            hits = self._store.similarity_search_by_vector_with_relevance_scores(embedding, k=fetch)
             ranked = sorted(
                 ((round(dist, 6), doc.id or "", doc) for doc, dist in hits),
                 key=lambda h: (h[0], h[1]),
@@ -151,7 +149,6 @@ class Index:
             if fetch >= total or ranked[k - 1][0] < ranked[-1][0]:
                 return [doc for _, _, doc in ranked[:k]]
             fetch = min(total, 2 * fetch)
-
 
     def bm25(self, query: str, k: int) -> list[Document]:
         """Top-k chunks by BM25 (only chunks sharing a term with the query)."""

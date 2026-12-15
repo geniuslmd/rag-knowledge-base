@@ -74,6 +74,4 @@ def get_embeddings(settings: IndexSettings) -> Embeddings:
             model_kwargs={"device": "cpu", "revision": settings.revision},
             encode_kwargs={"normalize_embeddings": True},
         )
-    raise ConfigError(
-        f"Unknown embedding backend: {settings.backend!r} (use 'hf' or 'hashing')"
-    )
+    raise ConfigError(f"Unknown embedding backend: {settings.backend!r} (use 'hf' or 'hashing')")

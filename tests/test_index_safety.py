@@ -23,9 +23,7 @@ def _leftovers(parent, name):
     return [p.name for p in parent.iterdir() if p.name.startswith(f".{name}.")]
 
 
-def test_refuses_to_replace_directory_that_is_not_an_index(
-    hashing_backend, tiny_corpus, tmp_path
-):
+def test_refuses_to_replace_directory_that_is_not_an_index(hashing_backend, tiny_corpus, tmp_path):
     victim = tmp_path / "victim"
     victim.mkdir()
     (victim / "notes.txt").write_text("precious", encoding="utf-8")

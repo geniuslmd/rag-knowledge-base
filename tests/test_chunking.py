@@ -55,8 +55,10 @@ def test_split_keeps_short_doc_as_single_chunk():
 def test_no_bundled_chunk_exceeds_the_model_window():
     # The default model truncates input beyond 128 tokens; a chunk longer than
     # that would be only partly embedded.
-    lengths = {(c.metadata["source"], c.metadata["chunk"]): _model_length(c.page_content)
-               for c in _corpus_chunks()}
+    lengths = {
+        (c.metadata["source"], c.metadata["chunk"]): _model_length(c.page_content)
+        for c in _corpus_chunks()
+    }
     too_long = {key: n for key, n in lengths.items() if n > SETTINGS.chunk_tokens}
     assert not too_long
 
@@ -89,7 +91,11 @@ def test_unwrap_leaves_code_fences_alone():
 
 def test_cjk_sentences_split_after_terminators():
     assert split_sentences("春です。暑い！寒い？「はい。」終わり") == [
-        "春です。", "暑い！", "寒い？", "「はい。」", "終わり",
+        "春です。",
+        "暑い！",
+        "寒い？",
+        "「はい。」",
+        "終わり",
     ]
 
 
@@ -151,8 +157,9 @@ def test_closing_quotes_stay_with_their_sentence():
 
 def test_later_chunks_of_a_section_repeat_the_heading():
     body = " ".join(f"Fact {i} is about embeddings and vector search." for i in range(40))
-    chunks = split_documents([Document(page_content=f"## Vector facts\n\n{body}",
-                                       metadata={"source": "x"})])
+    chunks = split_documents(
+        [Document(page_content=f"## Vector facts\n\n{body}", metadata={"source": "x"})]
+    )
     assert len(chunks) > 2
     assert all(c.page_content.startswith("## Vector facts\n") for c in chunks)
     assert all(_model_length(c.page_content) <= SETTINGS.chunk_tokens for c in chunks)

@@ -10,7 +10,11 @@ def _run(cwd, extra_env=None):
     env.update(extra_env or {})
     out = subprocess.run(
         [sys.executable, "-c", PRINT_TOP_K],
-        cwd=cwd, env=env, capture_output=True, text=True, check=True,
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
     )
     return out.stdout.strip()
 

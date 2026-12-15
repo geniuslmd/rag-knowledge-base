@@ -91,8 +91,9 @@ def _bundled_items_and_docs():
 )
 def test_bundled_tags_follow_the_rule(tag, rule):
     items, docs = _bundled_items_and_docs()
-    wrong = [i["question"] for i in items
-             if bool(i.get(tag)) != rule(i["question"], docs[i["source"]])]
+    wrong = [
+        i["question"] for i in items if bool(i.get(tag)) != rule(i["question"], docs[i["source"]])
+    ]
     assert wrong == []
 
 

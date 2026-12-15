@@ -218,9 +218,7 @@ class TokenChunker:
                 chunks.append(current)
         texts = ["".join(u for u, _ in c).strip() for c in chunks]
         return [
-            text if i == 0 or not prefix else prefix + text
-            for i, text in enumerate(texts)
-            if text
+            text if i == 0 or not prefix else prefix + text for i, text in enumerate(texts) if text
         ]
 
     def _overlap(self, previous: list[tuple[str, int]], next_size: int, capacity: int):

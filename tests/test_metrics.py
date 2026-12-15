@@ -80,12 +80,24 @@ def _row(question, split, recall, rr):
 
 
 def test_compare_gives_paired_differences_per_split():
-    base = {"retriever": "dense", "fusion_depth": None, "k": 4, "rows": [
-        _row("a", "same-language", 1.0, 1.0), _row("b", "cross-lingual clean", 1.0, 0.5),
-    ]}
-    other = {"retriever": "bm25", "fusion_depth": None, "k": 4, "rows": [
-        _row("b", "cross-lingual clean", 0.0, 0.0), _row("a", "same-language", 1.0, 1.0),
-    ]}
+    base = {
+        "retriever": "dense",
+        "fusion_depth": None,
+        "k": 4,
+        "rows": [
+            _row("a", "same-language", 1.0, 1.0),
+            _row("b", "cross-lingual clean", 1.0, 0.5),
+        ],
+    }
+    other = {
+        "retriever": "bm25",
+        "fusion_depth": None,
+        "k": 4,
+        "rows": [
+            _row("b", "cross-lingual clean", 0.0, 0.0),
+            _row("a", "same-language", 1.0, 1.0),
+        ],
+    }
     table = compare(other, base)["splits"]
     assert table["all"]["recall"] == -0.5 and table["all"]["rr"] == -0.25
     assert table["cross-lingual clean"]["recall_ci"] == (-1.0, -1.0)
@@ -118,12 +130,21 @@ def test_run_eval_reports_random_baseline_and_cross_lingual_count(
     hashing_backend, tiny_corpus, tmp_path
 ):
     ingest.build_index(tiny_corpus, tmp_path / "index")
-    questions = _questions(tmp_path, [
-        {"question": "passengers between cities", "source": "trains.md",
-         "passages": ["efficient way to move many passengers"]},
-        {"question": "猫はどのくらい眠りますか？", "source": "cats.md",
-         "passages": ["sleeping many hours a day"]},
-    ])
+    questions = _questions(
+        tmp_path,
+        [
+            {
+                "question": "passengers between cities",
+                "source": "trains.md",
+                "passages": ["efficient way to move many passengers"],
+            },
+            {
+                "question": "猫はどのくらい眠りますか？",
+                "source": "cats.md",
+                "passages": ["sleeping many hours a day"],
+            },
+        ],
+    )
     result = run_eval(questions, k=1, index_dir=tmp_path / "index")
     assert result["n_chunks"] == 2 and result["n_cross_lingual"] == 1
     first = result["rows"][0]
@@ -138,14 +159,27 @@ def test_glossed_cross_lingual_questions_are_scored_separately(
     hashing_backend, tiny_corpus, tmp_path
 ):
     ingest.build_index(tiny_corpus, tmp_path / "index")
-    questions = _questions(tmp_path, [
-        {"question": "猫（cats）はよく眠りますか？", "source": "cats.md",
-         "passages": ["sleeping many hours a day"], "gloss": True},
-        {"question": "猫はよく眠りますか？", "source": "cats.md",
-         "passages": ["sleeping many hours a day"]},
-        {"question": "Do cats sleep a lot?", "source": "cats.md",
-         "passages": ["sleeping many hours a day"]},
-    ])
+    questions = _questions(
+        tmp_path,
+        [
+            {
+                "question": "猫（cats）はよく眠りますか？",
+                "source": "cats.md",
+                "passages": ["sleeping many hours a day"],
+                "gloss": True,
+            },
+            {
+                "question": "猫はよく眠りますか？",
+                "source": "cats.md",
+                "passages": ["sleeping many hours a day"],
+            },
+            {
+                "question": "Do cats sleep a lot?",
+                "source": "cats.md",
+                "passages": ["sleeping many hours a day"],
+            },
+        ],
+    )
     summary = run_eval(questions, k=1, index_dir=tmp_path / "index")["summary"]
     assert [summary[s]["n"] for s in SPLITS] == [3, 1, 1, 0, 1]
 
@@ -154,10 +188,17 @@ def test_same_language_question_tagged_as_glossed_is_an_error(
     hashing_backend, tiny_corpus, tmp_path
 ):
     ingest.build_index(tiny_corpus, tmp_path / "index")
-    questions = _questions(tmp_path, [
-        {"question": "Do cats sleep?", "source": "cats.md",
-         "passages": ["sleeping many hours a day"], "gloss": True},
-    ])
+    questions = _questions(
+        tmp_path,
+        [
+            {
+                "question": "Do cats sleep?",
+                "source": "cats.md",
+                "passages": ["sleeping many hours a day"],
+                "gloss": True,
+            },
+        ],
+    )
     with pytest.raises(ValueError, match="tagged as gloss"):
         run_eval(questions, k=1, index_dir=tmp_path / "index")
 
@@ -197,8 +238,11 @@ def test_shares_han_word(question, document, shared):
 
 def test_run_eval_rejects_a_passage_no_chunk_contains(hashing_backend, tiny_corpus, tmp_path):
     ingest.build_index(tiny_corpus, tmp_path / "index")
-    questions = _questions(tmp_path, [
-        {"question": "cats", "source": "cats.md", "passages": ["not in the text"]},
-    ])
+    questions = _questions(
+        tmp_path,
+        [
+            {"question": "cats", "source": "cats.md", "passages": ["not in the text"]},
+        ],
+    )
     with pytest.raises(ValueError, match="No chunk of cats.md contains"):
         run_eval(questions, k=1, index_dir=tmp_path / "index")

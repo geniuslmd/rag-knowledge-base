@@ -45,7 +45,10 @@ def test_rankings_are_identical_across_rebuilds(tmp_path):
     # A fresh process with a different hash seed must agree too.
     fresh = subprocess.run(
         [sys.executable, "-c", RANK_SCRIPT, str(tmp_path / "index2")],
-        capture_output=True, text=True, check=True, cwd=config.PROJECT_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+        cwd=config.PROJECT_ROOT,
         env={**os.environ, "PYTHONHASHSEED": "12345"},
     ).stdout
     assert fresh.strip() == str(first)

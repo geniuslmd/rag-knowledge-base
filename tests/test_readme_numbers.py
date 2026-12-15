@@ -47,7 +47,10 @@ def evaluate(tmp_path_factory):
         key = (backend, retriever, fusion_depth)
         if key not in results:
             results[key] = run_eval(
-                DEFAULT_QUESTIONS, k=4, index_dir=built[backend], retriever=retriever,
+                DEFAULT_QUESTIONS,
+                k=4,
+                index_dir=built[backend],
+                retriever=retriever,
                 fusion_depth=fusion_depth,
             )
         return results[key]

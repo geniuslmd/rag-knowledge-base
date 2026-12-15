@@ -12,18 +12,55 @@ from rag_kb.chunking import TokenChunker, get_tokenizer, unwrap_lines
 from rag_kb.config import IndexSettings
 
 PIECES = [
-    "日本の", "季節", "は", "。", "、", "「", "」", "“", "”", "！", "？", "Hello",
-    " world", ".", " ", "\n", "\n\n", "# 見出し\n", "## Part\n",
-    "```\n# comment\ncode()\n```\n", "中文句子", "，", "；", "(", ")", "e.g.", " 123",
-    "ｶﾀｶﾅ", "😀", "\t", "abc" * 5, "長い" * 30, "x" * 50, "…", "‘", "’",
+    "日本の",
+    "季節",
+    "は",
+    "。",
+    "、",
+    "「",
+    "」",
+    "“",
+    "”",
+    "！",
+    "？",
+    "Hello",
+    " world",
+    ".",
+    " ",
+    "\n",
+    "\n\n",
+    "# 見出し\n",
+    "## Part\n",
+    "```\n# comment\ncode()\n```\n",
+    "中文句子",
+    "，",
+    "；",
+    "(",
+    ")",
+    "e.g.",
+    " 123",
+    "ｶﾀｶﾅ",
+    "😀",
+    "\t",
+    "abc" * 5,
+    "長い" * 30,
+    "x" * 50,
+    "…",
+    "‘",
+    "’",
 ]
 # Inputs that made the old chunker raise "chunk exceeds 128 tokens".
 KNOWN_BAD = [
     "```\n# comment\ncode()\n```\nは。## Part\n中文句子“”ｶﾀｶﾅ。"
     "“日本のは…‘e.g.；」日本の…”、.季節)；"
-    "\t季節Hello日本の 「\n\n？\n\tｶﾀｶﾅ" + "x" * 50
+    "\t季節Hello日本の 「\n\n？\n\tｶﾀｶﾅ"
+    + "x"
+    * 50
     + "，季節😀は 😀中文句子abcabcabcabcabc“😀ｶﾀｶﾅ。"
-    "## Part\n“\t”.中文句子季節(’" + "長い" * 30 + " 123Hello\n\n」\t\n\n" + "長い" * 30
+    "## Part\n“\t”.中文句子季節(’"
+    + "長い" * 30
+    + " 123Hello\n\n」\t\n\n"
+    + "長い" * 30
     + "”😀は。季節ｶﾀｶﾅ季節，…(」 123",
 ]
 

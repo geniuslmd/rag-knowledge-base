@@ -29,7 +29,6 @@ def write_text_pdf(path: Path, pages: list[str]) -> None:
     for offset in offsets:
         out += f"{offset:010d} 00000 n \n".encode("latin-1")
     out += (
-        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\n"
-        f"startxref\n{xref}\n%%EOF\n"
+        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n"
     ).encode("latin-1")
     path.write_bytes(bytes(out))

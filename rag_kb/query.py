@@ -164,8 +164,13 @@ def main() -> None:
     args = parser.parse_args()
     try:
         print(
-            ask(args.question, mode=args.mode, k=args.k, index_dir=args.index_dir,
-                retriever=args.retriever)
+            ask(
+                args.question,
+                mode=args.mode,
+                k=args.k,
+                index_dir=args.index_dir,
+                retriever=args.retriever,
+            )
         )
     except RagKbError as exc:
         sys.exit(f"error: {exc}")

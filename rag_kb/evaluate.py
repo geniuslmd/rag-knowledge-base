@@ -279,9 +279,7 @@ def _run(
             raise EvalDataError(f"Source {item['source']!r} is not in the index.")
         relevant_sets = _relevant_sets(item, chunks)
         relevant = set().union(*relevant_sets)
-        retrieved = [
-            doc.id for doc in index.search(item["question"], k, retriever, fusion_depth)
-        ]
+        retrieved = [doc.id for doc in index.search(item["question"], k, retriever, fusion_depth)]
         rows.append(
             {
                 "question": item["question"],
@@ -290,8 +288,7 @@ def _run(
                 "gloss": bool(item.get("gloss", False)),
                 "shared_kanji": bool(item.get("shared_kanji", False)),
                 # Passages that no single chunk contains together.
-                "multi_chunk": len(relevant_sets) > 1
-                and not set.intersection(*relevant_sets),
+                "multi_chunk": len(relevant_sets) > 1 and not set.intersection(*relevant_sets),
                 "recall": recall_at_k(retrieved, relevant_sets),
                 "rr": reciprocal_rank(retrieved, relevant),
                 "random_recall": random_recall(n_chunks, k, relevant_sets),
@@ -303,13 +300,14 @@ def _run(
         row["cross_lingual"] = row["q_lang"] != row["doc_lang"]
         for tag in ("gloss", "shared_kanji"):
             if row[tag] and not row["cross_lingual"]:
-                raise EvalDataError(
-                    f"Same-language question tagged as {tag}: {row['question']!r}"
-                )
+                raise EvalDataError(f"Same-language question tagged as {tag}: {row['question']!r}")
         row["split"] = (
-            "same-language" if not row["cross_lingual"]
-            else "cross-lingual glossed" if row["gloss"]
-            else "cross-lingual shared-kanji" if row["shared_kanji"]
+            "same-language"
+            if not row["cross_lingual"]
+            else "cross-lingual glossed"
+            if row["gloss"]
+            else "cross-lingual shared-kanji"
+            if row["shared_kanji"]
             else "cross-lingual clean"
         )
     groups = {name: [r for r in rows if name == "all" or r["split"] == name] for name in SPLITS}
@@ -357,8 +355,12 @@ def compare(result: dict, baseline: dict) -> dict:
             diffs = [r[m] - by_question[r["question"]][m] for r in rows]
             entry[m], entry[f"{m}_ci"] = _mean(diffs), bootstrap_ci(diffs)
         table[name] = entry
-    return {"retriever": _label(result), "baseline": _label(baseline), "k": result["k"],
-            "splits": table}
+    return {
+        "retriever": _label(result),
+        "baseline": _label(baseline),
+        "k": result["k"],
+        "splits": table,
+    }
 
 
 def main() -> None:
@@ -368,18 +370,26 @@ def main() -> None:
     parser.add_argument("--index-dir", type=Path, default=None)
     parser.add_argument("--retriever", choices=RETRIEVERS, default="dense")
     parser.add_argument(
-        "--fusion-depth", type=positive_int, default=None,
+        "--fusion-depth",
+        type=positive_int,
+        default=None,
         help="hybrid only: candidates per list to fuse (default: k)",
     )
     parser.add_argument(
-        "--compare", choices=RETRIEVERS, default=None, metavar="RETRIEVER",
+        "--compare",
+        choices=RETRIEVERS,
+        default=None,
+        metavar="RETRIEVER",
         help="also print the paired difference to this retriever (default settings)",
     )
     parser.add_argument("-v", "--verbose", action="store_true", help="print every question")
     args = parser.parse_args()
     try:
         result = run_eval(
-            Path(args.questions), args.k, index_dir=args.index_dir, retriever=args.retriever,
+            Path(args.questions),
+            args.k,
+            index_dir=args.index_dir,
+            retriever=args.retriever,
             fusion_depth=args.fusion_depth,
         )
         baseline = args.compare and run_eval(
