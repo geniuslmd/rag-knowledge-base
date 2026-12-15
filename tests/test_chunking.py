@@ -1,5 +1,6 @@
 import re
 
+import pytest
 from langchain_core.documents import Document
 
 from rag_kb import config
@@ -143,6 +144,21 @@ def test_hash_lines_inside_code_fences_are_not_headings():
     assert len(sections) == 2
     assert "```bash\n# install\npip install x\n```" in sections[0]
     assert sections[1].startswith("## Next")
+
+
+@pytest.mark.parametrize(
+    "fenced",
+    [
+        "```\n~~~\n# not a heading\n~~~\n```",  # ~~~ cannot close a ``` fence
+        "````md\n```\n# not a heading\n```\n````",  # ``` cannot close a ```` fence
+        "```\n# not a heading\n``` not a closer\n```",  # a closer has nothing after it
+    ],
+)
+def test_a_fence_closes_only_with_its_own_marker(fenced):
+    text = f"# Title\n\nIntro.\n\n{fenced}\n\n## Next\n\nBody."
+    sections = split_sections(unwrap_lines(text))
+    assert [s.split("\n", 1)[0] for s in sections] == ["# Title", "## Next"]
+    assert fenced in unwrap_lines(text)
 
 
 def test_closing_quotes_stay_with_their_sentence():

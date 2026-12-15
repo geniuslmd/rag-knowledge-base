@@ -38,7 +38,7 @@ from .config import IndexSettings
 _CJK = "぀-ヿ㐀-䶿一-鿿豈-﫿＀-￯　-〿"
 _CJK_CHAR = re.compile(f"[{_CJK}]")
 _HEADING = re.compile(r"^#{1,6}\s", re.MULTILINE)
-_FENCE = re.compile(r"^\s*(```|~~~)")
+_FENCE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 # Lines that start their own block and must not be joined to the line above.
 _BLOCK_START = re.compile(r"(#{1,6}\s|[-*+]\s|>|\d+[.)]\s|\||```|~~~)")
 # Closing quotes and brackets that belong to the sentence they follow.
@@ -59,17 +59,48 @@ def get_tokenizer(model_name: str, revision: str):
     return AutoTokenizer.from_pretrained(model_name, revision=revision)
 
 
+class _CodeFences:
+    """Tracks whether a line is inside a fenced code block (CommonMark rules).
+
+    A fence opens with three or more backticks or tildes and closes only
+    with the same character, at least as many of them, and nothing else on
+    the line, so ~~~ inside a ``` block, or ``` inside a ```` block, is code.
+    """
+
+    def __init__(self) -> None:
+        self.opener: str | None = None
+
+    def is_fence(self, line: str) -> bool:
+        """Is ``line`` a fence that opens or closes a block? Updates the state."""
+        match = _FENCE.match(line.rstrip("\r\n"))
+        if not match:
+            return False
+        marker, rest = match.groups()
+        if self.opener is None:
+            if marker[0] == "`" and "`" in rest:  # not a fence: inline code
+                return False
+            self.opener = marker
+            return True
+        if marker[0] == self.opener[0] and len(marker) >= len(self.opener) and not rest.strip():
+            self.opener = None
+            return True
+        return False
+
+    @property
+    def in_code(self) -> bool:
+        return self.opener is not None
+
+
 def unwrap_lines(text: str) -> str:
     """Join hard-wrapped lines within paragraphs; keep Markdown block lines."""
     lines: list[str] = []
-    in_code = False
+    fences = _CodeFences()
     for raw in text.splitlines():
         line = raw.strip()
-        if _FENCE.match(line):
-            in_code = not in_code
+        if fences.is_fence(line):
             lines.append(raw)
             continue
-        if in_code:
+        if fences.in_code:
             lines.append(raw)
             continue
         prev = lines[-1] if lines else ""
@@ -89,11 +120,11 @@ def unwrap_lines(text: str) -> str:
 
 def _heading_offsets(text: str) -> list[int]:
     """Offsets of Markdown heading lines, skipping ``#`` lines in code fences."""
-    offsets, in_code, pos = [], False, 0
+    offsets, fences, pos = [], _CodeFences(), 0
     for line in text.splitlines(keepends=True):
-        if _FENCE.match(line):
-            in_code = not in_code
-        elif not in_code and _HEADING.match(line):
+        if fences.is_fence(line):
+            pass
+        elif not fences.in_code and _HEADING.match(line):
             offsets.append(pos)
         pos += len(line)
     return offsets
