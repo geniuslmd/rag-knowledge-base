@@ -63,6 +63,7 @@ from collections import defaultdict
 from math import comb, lcm
 from pathlib import Path
 
+from .bm25 import tokenize
 from .config import PROJECT_ROOT, RETRIEVERS, Settings, check_k, check_retriever
 from .errors import EvalDataError, RagKbError
 from .query import positive_int
@@ -133,6 +134,20 @@ def shares_han_word(question: str, document: str) -> bool:
     question = unicodedata.normalize("NFKC", question)
     document = unicodedata.normalize("NFKC", document)
     return any(pair in document for pair in _HAN_PAIR.findall(question))
+
+
+def lexical_overlap(question: str, text: str) -> float:
+    """Share of the question's BM25 query tokens, English stopwords removed, found in ``text``.
+
+    A measure of how much the question was worded like its answer: BM25 can
+    only score tokens that the relevant text contains.
+    """
+    from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS
+
+    terms = set(tokenize(question, query=True)) - ENGLISH_STOP_WORDS
+    if not terms:
+        return 0.0
+    return len(terms & set(tokenize(text))) / len(terms)
 
 
 def squash(text: str) -> str:
@@ -306,6 +321,9 @@ def _run(
         source: detect_language(" ".join(c["text"] for c in chunks if c["source"] == source))
         for source in {c["source"] for c in chunks}
     }
+    doc_text: dict[str, str] = defaultdict(str)
+    for doc in index.chunks():
+        doc_text[doc.metadata.get("source", "?")] += doc.page_content + "\n"
     items = json.loads(Path(questions_path).read_text(encoding="utf-8"))
     rows = []
     for item in items:
@@ -329,6 +347,16 @@ def _run(
                 "random_hit": random_hit(n_chunks, k, len(relevant)),
                 "random_recall": random_recall(n_chunks, k, relevant_sets),
                 "random_rr": random_reciprocal_rank(n_chunks, k, len(relevant)),
+                "overlap_passage": lexical_overlap(item["question"], " ".join(item["passages"])),
+                "overlap_document": lexical_overlap(item["question"], doc_text[item["source"]]),
+                "overlap_best_other": max(
+                    (
+                        lexical_overlap(item["question"], t)
+                        for d, t in doc_text.items()
+                        if d != item["source"]
+                    ),
+                    default=0.0,
+                ),
                 "retrieved": retrieved,
             }
         )
@@ -367,7 +395,17 @@ def _run(
     }
 
 
-_METRICS = ("hit", "recall", "rr", "random_hit", "random_recall", "random_rr")
+_METRICS = (
+    "hit",
+    "recall",
+    "rr",
+    "random_hit",
+    "random_recall",
+    "random_rr",
+    "overlap_passage",
+    "overlap_document",
+    "overlap_best_other",
+)
 
 
 def _summarise(group: list[dict], with_ci: bool = False) -> dict:
@@ -428,6 +466,11 @@ def main() -> None:
         metavar="RETRIEVER",
         help="also print the paired difference to this retriever (default settings)",
     )
+    parser.add_argument(
+        "--overlap",
+        action="store_true",
+        help="also print how many query tokens the gold passages and documents contain",
+    )
     parser.add_argument("-v", "--verbose", action="store_true", help="print every question")
     args = parser.parse_args()
     try:
@@ -457,6 +500,9 @@ def main() -> None:
     if baseline:
         print()
         print(format_comparison(compare(result, baseline)))
+    if args.overlap:
+        print()
+        print(format_overlap(result))
 
 
 def _label(result: dict) -> str:
@@ -496,6 +542,21 @@ def format_report(result: dict) -> str:
             f"{name:<27}{s['n']:>4}  "
             f"{s['hit']:.3f} (rnd {s['random_hit']:.3f})  "
             f"{s['rr']:.3f} (rnd {s['random_rr']:.3f})"
+        )
+    return "\n".join(lines)
+
+
+def format_overlap(result: dict) -> str:
+    """Mean share of query tokens (stopwords removed) in the gold text, per split."""
+    lines = [
+        "query tokens found in the gold text (BM25 tokens, English stopwords removed)",
+        f"{'subset':<27}{'n':>4}  {'gold passages':>13}  {'gold document':>13}"
+        f"  {'best other document':>19}",
+    ]
+    for name, s in result["summary"].items():
+        lines.append(
+            f"{name:<27}{s['n']:>4}  {s['overlap_passage']:>13.3f}  {s['overlap_document']:>13.3f}"
+            f"  {s['overlap_best_other']:>19.3f}"
         )
     return "\n".join(lines)
 

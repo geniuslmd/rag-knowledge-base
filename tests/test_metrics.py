@@ -12,6 +12,7 @@ from rag_kb.evaluate import (
     compare,
     detect_language,
     is_glossed,
+    lexical_overlap,
     paired_permutation_test,
     random_hit,
     random_recall,
@@ -71,6 +72,13 @@ def test_clopper_pearson_matches_closed_forms():
     assert clopper_pearson(27, 27) == pytest.approx((0.025 ** (1 / 27), 1.0))
     # 5 of 10, from beta quantiles (scipy.stats.beta.ppf(0.025, 5, 6)).
     assert clopper_pearson(5, 10) == pytest.approx((0.187086, 0.812914), abs=1e-6)
+
+
+def test_lexical_overlap_counts_content_query_tokens_in_the_text():
+    # "what", "is", "the" are stopwords; of "cat", "s" and "nap", only "cat" is in the text.
+    assert lexical_overlap("What is the cat's nap?", "A cat sleeps.") == pytest.approx(1 / 3)
+    assert lexical_overlap("温泉はどこ", "温泉に入る") == pytest.approx(1 / 4)
+    assert lexical_overlap("What is it?", "anything") == 0.0
 
 
 def test_sign_test_is_the_exact_binomial_tail():
