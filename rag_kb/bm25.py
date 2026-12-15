@@ -35,6 +35,7 @@ _CJK_RUN = re.compile(
 )
 _LONG_VOWEL = "\u30fc"  # ー
 
+MIN_CHUNKS_FOR_DF_RULE = 10
 RRF_K = 60  # the constant from the original RRF paper (Cormack et al., 2009)
 
 
@@ -61,13 +62,16 @@ class BM25:
         n = len(self.docs)
         # Non-negative IDF variant (as in Lucene).
         self.idf = {t: math.log(1 + (n - f + 0.5) / (f + 0.5)) for t, f in df.items()}
-        # Terms that are not searched for (see docs/design.md, decided before
-        # the evaluation was re-run): English stopwords, and terms in more than
-        # half of the chunks, where the classic Robertson-Sparck Jones IDF is
-        # not positive. With a single chunk that is every term.
+        # Terms that are not searched for (see docs/design.md): English
+        # stopwords, and, in an index of at least MIN_CHUNKS_FOR_DF_RULE chunks,
+        # terms in more than half of them, where the classic Robertson-Sparck
+        # Jones IDF is not positive. In a smaller index "half the chunks" is one
+        # or two chunks, and the rule would drop real terms (all of them, with
+        # a single chunk).
         from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS
 
-        self.ignored = ENGLISH_STOP_WORDS | {t for t, f in df.items() if f > n / 2}
+        common = {t for t, f in df.items() if f > n / 2} if n >= MIN_CHUNKS_FOR_DF_RULE else set()
+        self.ignored = ENGLISH_STOP_WORDS | common
 
     def query_terms(self, query: str) -> set[str]:
         """The query's tokens that are indexed and carry weight."""

@@ -64,9 +64,20 @@ def test_english_stopwords_are_not_searched_for():
 
 
 def test_terms_in_more_than_half_of_the_chunks_are_not_searched_for():
-    texts = ["cats purr", "cats nap", "dogs bark"]
-    assert BM25(["a", "b", "c"], texts).search("cats", 5) == []  # 2 of 3 chunks
-    assert BM25(["a", "b", "c", "d"], [*texts, "fish"]).search("cats", 5) == ["a", "b"]  # 2 of 4
+    filler = [f"filler{i}" for i in range(7)]
+    ids = [f"c{i}" for i in range(10)]
+    texts = ["cats purr", "cats nap", "dogs bark", *filler]
+    assert BM25(ids, texts).search("cats", 5) == ["c0", "c1"]  # 2 of 10 chunks
+    common = ["cats " + t for t in texts[:6]] + texts[6:]
+    assert BM25(ids, common).search("cats", 5) == []  # 6 of 10 chunks
+
+
+@pytest.mark.parametrize(
+    ("ids", "texts"), [(["a"], ["cats purr"]), (["a", "b"], ["cats purr", "cats nap"])]
+)
+def test_a_tiny_index_still_searches_terms_found_in_most_chunks(ids, texts):
+    # Below 10 chunks the document-frequency rule does not apply.
+    assert BM25(ids, texts).search("cats", 5) == ids
 
 
 def test_bm25_search_returns_only_matches_with_ties_by_id():
