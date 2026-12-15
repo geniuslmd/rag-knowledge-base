@@ -5,9 +5,10 @@ Each eval item names its source document and one or more short
 to a passage if it comes from that source and contains the passage
 (whitespace ignored), so the labels survive re-chunking. Per question:
 
-- Recall@k: share of the question's passages found in the top-k chunks
-  (a few questions have passages in different chunks, so this is not
-  just a hit rate).
+- Hit@k: 1 if any relevant chunk is in the top k, else 0.
+- Recall@k: share of the question's passages found in the top-k chunks.
+  It equals Hit@k except for the few questions whose passages are in
+  different chunks.
 - RR@k: 1 / rank of the first relevant chunk in the top k (0 if none);
   MRR@k is its mean.
 
@@ -17,13 +18,17 @@ number of chunks and of relevant chunks per question. A passage that no
 chunk contains (a typo, or a passage cut in two by the chunker) is an
 error, not a silent zero.
 
-The split table gives a 95% interval for each mean (``interval``): the
-exact Clopper-Pearson interval when every question scored 0 or 1 (a
-proportion; a bootstrap would give 0/10 a zero-width interval), else a
-percentile bootstrap over questions with a fixed seed. ``--compare`` adds
-the paired difference to another retriever on the same questions, with a
-bootstrap interval: two overlapping intervals do not mean "no
-difference", the interval of the difference answers that.
+The split table gives a 95% interval per column, one method each: the
+exact Clopper-Pearson interval for Hit@k (a proportion), and a percentile
+bootstrap over questions with a fixed seed for MRR@k. Recall@k is shown
+without an interval.
+
+``--compare`` pairs two retrievers on the same questions: for Hit@k the
+wins, losses and ties with an exact two-sided sign test, and for MRR@k
+the mean difference with a bootstrap interval and an exact two-sided
+paired permutation (sign-flip) test. Overlapping intervals of two
+retrievers do not mean "no difference"; the paired tests answer that.
+No correction for multiple comparisons is applied.
 
 Cross-lingual questions are split by whether they share text with the
 document, i.e. whether a lexical retriever can match them at all:
@@ -55,7 +60,7 @@ import re
 import sys
 import unicodedata
 from collections import defaultdict
-from math import comb
+from math import comb, lcm
 from pathlib import Path
 
 from .config import PROJECT_ROOT, RETRIEVERS, Settings, check_k, check_retriever
@@ -158,6 +163,11 @@ def random_recall(n_chunks: int, k: int, relevant_per_passage: list[set[str]]) -
     return sum(1 - m for m in misses) / len(misses)
 
 
+def random_hit(n_chunks: int, k: int, n_relevant: int) -> float:
+    """Probability that k chunks drawn at random include a relevant one."""
+    return 1 - comb(n_chunks - n_relevant, k) / comb(n_chunks, k)
+
+
 def random_reciprocal_rank(n_chunks: int, k: int, n_relevant: int) -> float:
     """Expected RR@k for a uniformly random ranking of n_chunks chunks."""
     expected, p_none_yet = 0.0, 1.0
@@ -243,11 +253,35 @@ def clopper_pearson(successes: int, n: int, level: float = 0.95) -> tuple[float,
     return lower_bound(successes), 1 - lower_bound(n - successes)
 
 
-def interval(values: list[float], level: float = 0.95) -> tuple[float, float]:
-    """95% interval for a mean score: exact if every value is 0 or 1, else bootstrap."""
-    if values and all(v in (0.0, 1.0) for v in values):
-        return clopper_pearson(int(sum(values)), len(values), level)
-    return bootstrap_ci(values, level)
+def sign_test(wins: int, losses: int) -> float:
+    """Exact two-sided sign test p-value (ties dropped)."""
+    n = wins + losses
+    if n == 0:
+        return 1.0
+    tail = sum(comb(n, i) for i in range(min(wins, losses) + 1)) / 2**n
+    return min(1.0, 2 * tail)
+
+
+def paired_permutation_test(diffs: list[float], k: int) -> float:
+    """Exact two-sided sign-flip permutation p-value for a mean difference.
+
+    Under the null, each paired difference is equally likely to have either
+    sign. RR@k values are multiples of 1 / lcm(1..k), so the differences are
+    scaled to integers and the distribution of their signed sum is counted
+    exactly.
+    """
+    scale = lcm(*range(1, k + 1))
+    magnitudes = [abs(round(d * scale)) for d in diffs if round(d * scale)]
+    observed = abs(sum(round(d * scale) for d in diffs))
+    counts = {0: 1}
+    for m in magnitudes:
+        nxt: dict[int, int] = defaultdict(int)
+        for total, ways in counts.items():
+            nxt[total + m] += ways
+            nxt[total - m] += ways
+        counts = nxt
+    extreme = sum(ways for total, ways in counts.items() if abs(total) >= observed)
+    return extreme / 2 ** len(magnitudes)
 
 
 def run_eval(
@@ -289,8 +323,10 @@ def _run(
                 "shared_kanji": bool(item.get("shared_kanji", False)),
                 # Passages that no single chunk contains together.
                 "multi_chunk": len(relevant_sets) > 1 and not set.intersection(*relevant_sets),
+                "hit": float(bool(relevant & set(retrieved))),
                 "recall": recall_at_k(retrieved, relevant_sets),
                 "rr": reciprocal_rank(retrieved, relevant),
+                "random_hit": random_hit(n_chunks, k, len(relevant)),
                 "random_recall": random_recall(n_chunks, k, relevant_sets),
                 "random_rr": random_reciprocal_rank(n_chunks, k, len(relevant)),
                 "retrieved": retrieved,
@@ -331,30 +367,40 @@ def _run(
     }
 
 
+_METRICS = ("hit", "recall", "rr", "random_hit", "random_recall", "random_rr")
+
+
 def _summarise(group: list[dict], with_ci: bool = False) -> dict:
-    summary = {
-        "n": len(group),
-        **{m: _mean([r[m] for r in group]) for m in ("recall", "rr", "random_recall", "random_rr")},
-    }
+    summary = {"n": len(group), **{m: _mean([r[m] for r in group]) for m in _METRICS}}
     if with_ci:
-        for m in ("recall", "rr"):
-            summary[f"{m}_ci"] = interval([r[m] for r in group])
+        hits = sum(r["hit"] for r in group)
+        summary["hit_ci"] = clopper_pearson(int(hits), len(group)) if group else (0.0, 0.0)
+        summary["rr_ci"] = bootstrap_ci([r["rr"] for r in group])
     return summary
 
 
 def compare(result: dict, baseline: dict) -> dict:
-    """Per split, the mean paired difference result - baseline with its interval."""
+    """Per split, paired differences result - baseline with exact tests."""
     by_question = {r["question"]: r for r in baseline["rows"]}
     if set(by_question) != {r["question"] for r in result["rows"]}:
         raise EvalDataError("Compared runs must score the same questions.")
     table = {}
     for name in SPLITS:
         rows = [r for r in result["rows"] if name == "all" or r["split"] == name]
-        entry = {"n": len(rows)}
-        for m in ("recall", "rr"):
-            diffs = [r[m] - by_question[r["question"]][m] for r in rows]
-            entry[m], entry[f"{m}_ci"] = _mean(diffs), bootstrap_ci(diffs)
-        table[name] = entry
+        hit_diffs = [r["hit"] - by_question[r["question"]]["hit"] for r in rows]
+        rr_diffs = [r["rr"] - by_question[r["question"]]["rr"] for r in rows]
+        wins, losses = hit_diffs.count(1.0), hit_diffs.count(-1.0)
+        table[name] = {
+            "n": len(rows),
+            "hit": _mean(hit_diffs),
+            "wins": wins,
+            "losses": losses,
+            "ties": len(rows) - wins - losses,
+            "hit_p": sign_test(wins, losses),
+            "rr": _mean(rr_diffs),
+            "rr_ci": bootstrap_ci(rr_diffs),
+            "rr_p": paired_permutation_test(rr_diffs, result["k"]),
+        }
     return {
         "retriever": _label(result),
         "baseline": _label(baseline),
@@ -401,7 +447,7 @@ def main() -> None:
         k = result["k"]
         for row in result["rows"]:
             print(
-                f"R@{k}={row['recall']:.2f} RR={row['rr']:.2f} "
+                f"Hit@{k}={row['hit']:.0f} R@{k}={row['recall']:.2f} RR={row['rr']:.2f} "
                 f"(random {row['random_recall']:.2f}/{row['random_rr']:.2f}) "
                 f"[{row['q_lang']}->{row['doc_lang']}{_tags(row)}] "
                 f"{row['question']}\n    -> {row['retrieved']}"
@@ -435,37 +481,38 @@ def format_report(result: dict) -> str:
         f"({result['n_cross_lingual']} cross-lingual, "
         f"{result['n_multi_chunk']} with passages in different chunks), "
         f"{result['n_chunks']} chunks from {result['n_documents']} documents",
-        f"{'subset':<27}{'n':>4}  {'Recall@' + str(k) + ' [95% CI]':<18}"
-        f"  {'MRR@' + str(k) + ' [95% CI]':<18}  random R / MRR",
+        f"{'subset':<27}{'n':>4}  {f'Hit@{k} [95% CI]':<18}  {f'MRR@{k} [95% CI]':<18}"
+        f"  {f'Recall@{k}':<8}  random Hit / MRR",
     ]
     for name, s in result["summary"].items():
         lines.append(
             f"{name:<27}{s['n']:>4}  "
-            f"{s['recall']:.3f} {_ci(s['recall_ci'])}  {s['rr']:.3f} {_ci(s['rr_ci'])}  "
-            f"{s['random_recall']:.3f} / {s['random_rr']:.3f}"
+            f"{s['hit']:.3f} {_ci(s['hit_ci'])}  {s['rr']:.3f} {_ci(s['rr_ci'])}  "
+            f"{s['recall']:<8.3f}  {s['random_hit']:.3f} / {s['random_rr']:.3f}"
         )
-    lines += ["", f"{'language pair':<27}{'n':>4}  {'Recall@' + str(k):>15}  {'MRR@' + str(k):>15}"]
+    lines += ["", f"{'language pair':<27}{'n':>4}  {f'Hit@{k}':>15}  {f'MRR@{k}':>15}"]
     for name, s in result["pairs"].items():
         lines.append(
             f"{name:<27}{s['n']:>4}  "
-            f"{s['recall']:.3f} (rnd {s['random_recall']:.3f})  "
+            f"{s['hit']:.3f} (rnd {s['random_hit']:.3f})  "
             f"{s['rr']:.3f} (rnd {s['random_rr']:.3f})"
         )
     return "\n".join(lines)
 
 
 def format_comparison(comparison: dict) -> str:
-    """Paired differences printed by ``--compare``."""
+    """Paired differences and exact tests printed by ``--compare``."""
     k = comparison["k"]
     lines = [
-        f"{comparison['retriever']} minus {comparison['baseline']}, "
-        "paired over the same questions [95% CI]",
-        f"{'subset':<27}{'n':>4}  {'Recall@' + str(k) + ' diff':<21}  {'MRR@' + str(k) + ' diff'}",
+        f"{comparison['retriever']} minus {comparison['baseline']}, paired over the same questions",
+        f"{'subset':<27}{'n':>4}  {f'Hit@{k} diff':<11}{'W/L/T':<9}{'sign p':<8}"
+        f"  {f'MRR@{k} diff [95% CI]':<21}  perm. p",
     ]
     for name, s in comparison["splits"].items():
+        wlt = f"{s['wins']}/{s['losses']}/{s['ties']}"
         lines.append(
-            f"{name:<27}{s['n']:>4}  {s['recall']:+.3f} {_ci(s['recall_ci'], '+')}  "
-            f"{s['rr']:+.3f} {_ci(s['rr_ci'], '+')}"
+            f"{name:<27}{s['n']:>4}  {s['hit']:<+11.3f}{wlt:<9}{s['hit_p']:<8.3f}"
+            f"  {s['rr']:+.3f} {_ci(s['rr_ci'], '+')}  {s['rr_p']:.3f}"
         )
     return "\n".join(lines)
 

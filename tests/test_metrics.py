@@ -1,5 +1,5 @@
 import json
-from itertools import permutations
+from itertools import permutations, product
 
 import pytest
 
@@ -11,14 +11,16 @@ from rag_kb.evaluate import (
     clopper_pearson,
     compare,
     detect_language,
-    interval,
     is_glossed,
+    paired_permutation_test,
+    random_hit,
     random_recall,
     random_reciprocal_rank,
     recall_at_k,
     reciprocal_rank,
     run_eval,
     shares_han_word,
+    sign_test,
 )
 
 
@@ -47,7 +49,9 @@ def test_random_baselines_match_brute_force(relevant):
     union = set().union(*relevant)
     exact_recall = sum(recall_at_k(list(r), relevant) for r in rankings) / len(rankings)
     exact_rr = sum(reciprocal_rank(list(r), union) for r in rankings) / len(rankings)
+    exact_hit = sum(bool(union & set(r)) for r in rankings) / len(rankings)
     assert random_recall(n, k, relevant) == pytest.approx(exact_recall)
+    assert random_hit(n, k, len(union)) == pytest.approx(exact_hit)
     assert random_reciprocal_rank(n, k, len(union)) == pytest.approx(exact_rr)
 
 
@@ -69,17 +73,28 @@ def test_clopper_pearson_matches_closed_forms():
     assert clopper_pearson(5, 10) == pytest.approx((0.187086, 0.812914), abs=1e-6)
 
 
-def test_interval_is_exact_for_hit_or_miss_scores_and_bootstrap_otherwise():
-    assert interval([0.0] * 10) == clopper_pearson(0, 10)  # not a zero-width [0, 0]
-    assert interval([1.0, 0.0, 1.0]) == clopper_pearson(2, 3)
-    assert interval([0.5, 1.0, 0.0]) == bootstrap_ci([0.5, 1.0, 0.0])
+def test_sign_test_is_the_exact_binomial_tail():
+    assert sign_test(0, 4) == pytest.approx(2 / 16)  # 4 losses, 0 wins: p = 0.125
+    assert sign_test(1, 0) == 1.0
+    assert sign_test(0, 0) == 1.0
+    assert sign_test(2, 8) == pytest.approx(2 * (1 + 10 + 45) / 1024)
 
 
-def _row(question, split, recall, rr):
-    return {"question": question, "split": split, "recall": recall, "rr": rr}
+@pytest.mark.parametrize("diffs", [[0.5, 0.25, -1 / 3, 0.0, 1.0], [-0.75, -0.5, -0.25], [0.0, 0.0]])
+def test_permutation_test_matches_brute_force_sign_flips(diffs):
+    observed = abs(sum(diffs))
+    nonzero = [d for d in diffs if d]
+    flips = list(product([1, -1], repeat=len(nonzero)))
+    sums = [abs(sum(s * d for s, d in zip(f, nonzero, strict=True))) for f in flips]
+    extreme = sum(total >= observed - 1e-9 for total in sums)
+    assert paired_permutation_test(diffs, k=4) == pytest.approx(extreme / len(flips))
 
 
-def test_compare_gives_paired_differences_per_split():
+def _row(question, split, hit, rr):
+    return {"question": question, "split": split, "hit": hit, "recall": hit, "rr": rr}
+
+
+def test_compare_gives_paired_differences_and_tests_per_split():
     base = {
         "retriever": "dense",
         "fusion_depth": None,
@@ -87,6 +102,7 @@ def test_compare_gives_paired_differences_per_split():
         "rows": [
             _row("a", "same-language", 1.0, 1.0),
             _row("b", "cross-lingual clean", 1.0, 0.5),
+            _row("c", "cross-lingual clean", 0.0, 0.0),
         ],
     }
     other = {
@@ -96,11 +112,14 @@ def test_compare_gives_paired_differences_per_split():
         "rows": [
             _row("b", "cross-lingual clean", 0.0, 0.0),
             _row("a", "same-language", 1.0, 1.0),
+            _row("c", "cross-lingual clean", 0.0, 0.0),
         ],
     }
     table = compare(other, base)["splits"]
-    assert table["all"]["recall"] == -0.5 and table["all"]["rr"] == -0.25
-    assert table["cross-lingual clean"]["recall_ci"] == (-1.0, -1.0)
+    clean = table["cross-lingual clean"]
+    assert (clean["wins"], clean["losses"], clean["ties"]) == (0, 1, 1)
+    assert clean["hit"] == -0.5 and clean["hit_p"] == 1.0
+    assert clean["rr"] == -0.25 and clean["rr_p"] == 1.0
     assert table["same-language"]["rr"] == 0.0
     with pytest.raises(EvalDataError, match="same questions"):
         compare(other, {**base, "rows": base["rows"][:1]})
@@ -151,7 +170,7 @@ def test_run_eval_reports_random_baseline_and_cross_lingual_count(
     assert first["retrieved"] == ["trains.md#1"] and first["recall"] == 1.0
     assert first["random_recall"] == pytest.approx(0.5)
     assert result["summary"]["cross-lingual clean"]["n"] == 1
-    assert result["summary"]["all"]["recall_ci"][0] <= result["summary"]["all"]["recall"]
+    assert result["summary"]["all"]["hit_ci"][0] <= result["summary"]["all"]["hit"]
     assert result["pairs"]["ja->en"]["n"] == 1
 
 
