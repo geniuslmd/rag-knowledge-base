@@ -17,6 +17,14 @@ number of chunks and of relevant chunks per question. A passage that no
 chunk contains (a typo, or a passage cut in two by the chunker) is an
 error, not a silent zero.
 
+The split table gives a 95% interval for each mean (``interval``): the
+exact Clopper-Pearson interval when every question scored 0 or 1 (a
+proportion; a bootstrap would give 0/10 a zero-width interval), else a
+percentile bootstrap over questions with a fixed seed. ``--compare`` adds
+the paired difference to another retriever on the same questions, with a
+bootstrap interval: two overlapping intervals do not mean "no
+difference", the interval of the difference answers that.
+
 Cross-lingual questions are split by whether they share text with the
 document, i.e. whether a lexical retriever can match them at all:
 
@@ -34,12 +42,15 @@ document, i.e. whether a lexical retriever can match them at all:
 Usage:
     python -m rag_kb.evaluate [--questions eval/questions.json] [-k 4]
                               [--index-dir DIR] [--retriever dense|bm25|hybrid]
+                              [--fusion-depth N] [--compare RETRIEVER]
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import math
+import random
 import re
 import sys
 import unicodedata
@@ -59,6 +70,8 @@ _HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]")
 _LATIN_TERM = re.compile(r"[A-Za-z][A-Za-z0-9_@-]{2,}")
 _CJK_TERM = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]{2,}")
 _PAREN_TERM = re.compile(r"[（(]([^）)]+)[）)]")
+BOOTSTRAP_RESAMPLES = 10_000
+BOOTSTRAP_SEED = 0
 _HAN_PAIR = re.compile(r"(?=([\u3400-\u4dbf\u4e00-\u9fff]{2}))")
 SPLITS = (
     "all",
@@ -181,16 +194,78 @@ def _mean(values: list[float]) -> float:
     return sum(values) / len(values) if values else 0.0
 
 
+def bootstrap_ci(
+    values: list[float],
+    level: float = 0.95,
+    resamples: int = BOOTSTRAP_RESAMPLES,
+    seed: int = BOOTSTRAP_SEED,
+) -> tuple[float, float]:
+    """Percentile-bootstrap interval for the mean of ``values``.
+
+    Resamples the values (one per question) with replacement, with a fixed
+    seed so that the report is reproducible. With few questions the
+    percentile interval tends to be too narrow, and it has zero width when
+    all values are equal.
+    """
+    n = len(values)
+    if n == 0:
+        return (0.0, 0.0)
+    rng = random.Random(seed)
+    means = sorted(
+        sum(values[int(rng.random() * n)] for _ in range(n)) / n for _ in range(resamples)
+    )
+    tail = (1 - level) / 2
+    return means[int(tail * resamples)], means[math.ceil((1 - tail) * resamples) - 1]
+
+
+def _binomial_cdf(successes: int, n: int, p: float) -> float:
+    return sum(comb(n, i) * p**i * (1 - p) ** (n - i) for i in range(successes + 1))
+
+
+def clopper_pearson(successes: int, n: int, level: float = 0.95) -> tuple[float, float]:
+    """Exact (Clopper-Pearson) interval for a binomial proportion, by bisection."""
+    tail = (1 - level) / 2
+
+    def lower_bound(x: int) -> float:
+        # The p at which P(X >= x) = tail; P(X >= x) grows with p.
+        if x == 0:
+            return 0.0
+        low, high = 0.0, 1.0
+        for _ in range(60):
+            mid = (low + high) / 2
+            if 1 - _binomial_cdf(x - 1, n, mid) > tail:
+                high = mid
+            else:
+                low = mid
+        return (low + high) / 2
+
+    # The upper bound for x successes is 1 - the lower bound for n - x failures.
+    return lower_bound(successes), 1 - lower_bound(n - successes)
+
+
+def interval(values: list[float], level: float = 0.95) -> tuple[float, float]:
+    """95% interval for a mean score: exact if every value is 0 or 1, else bootstrap."""
+    if values and all(v in (0.0, 1.0) for v in values):
+        return clopper_pearson(int(sum(values)), len(values), level)
+    return bootstrap_ci(values, level)
+
+
 def run_eval(
-    questions_path: Path, k: int, index_dir: Path | None = None, retriever: str = "dense"
+    questions_path: Path,
+    k: int,
+    index_dir: Path | None = None,
+    retriever: str = "dense",
+    fusion_depth: int | None = None,
 ) -> dict:
     check_k(k)
     check_retriever(retriever)
     with load_index(index_dir or Settings.from_env().index_dir) as index:
-        return _run(index, questions_path, k, retriever)
+        return _run(index, questions_path, k, retriever, fusion_depth)
 
 
-def _run(index: Index, questions_path: Path, k: int, retriever: str) -> dict:
+def _run(
+    index: Index, questions_path: Path, k: int, retriever: str, fusion_depth: int | None
+) -> dict:
     chunks = _index_chunks(index)
     n_chunks = len(chunks)
     doc_language = {
@@ -204,7 +279,9 @@ def _run(index: Index, questions_path: Path, k: int, retriever: str) -> dict:
             raise EvalDataError(f"Source {item['source']!r} is not in the index.")
         relevant_sets = _relevant_sets(item, chunks)
         relevant = set().union(*relevant_sets)
-        retrieved = [doc.id for doc in index.search(item["question"], k, retriever)]
+        retrieved = [
+            doc.id for doc in index.search(item["question"], k, retriever, fusion_depth)
+        ]
         rows.append(
             {
                 "question": item["question"],
@@ -243,23 +320,45 @@ def _run(index: Index, questions_path: Path, k: int, retriever: str) -> dict:
         "n": len(rows),
         "k": k,
         "retriever": retriever,
+        "fusion_depth": (fusion_depth or k) if retriever == "hybrid" else None,
         "n_chunks": n_chunks,
         "n_documents": len(doc_language),
         "n_cross_lingual": sum(r["cross_lingual"] for r in rows),
         "n_multi_chunk": sum(r["multi_chunk"] for r in rows),
         "recall_at_k": _mean([r["recall"] for r in rows]),
         "mrr": _mean([r["rr"] for r in rows]),
-        "summary": {name: _summarise(group) for name, group in groups.items()},
+        "summary": {name: _summarise(group, with_ci=True) for name, group in groups.items()},
         "pairs": {name: _summarise(group) for name, group in sorted(pairs.items())},
         "rows": rows,
     }
 
 
-def _summarise(group: list[dict]) -> dict:
-    return {
+def _summarise(group: list[dict], with_ci: bool = False) -> dict:
+    summary = {
         "n": len(group),
         **{m: _mean([r[m] for r in group]) for m in ("recall", "rr", "random_recall", "random_rr")},
     }
+    if with_ci:
+        for m in ("recall", "rr"):
+            summary[f"{m}_ci"] = interval([r[m] for r in group])
+    return summary
+
+
+def compare(result: dict, baseline: dict) -> dict:
+    """Per split, the mean paired difference result - baseline with its interval."""
+    by_question = {r["question"]: r for r in baseline["rows"]}
+    if set(by_question) != {r["question"] for r in result["rows"]}:
+        raise EvalDataError("Compared runs must score the same questions.")
+    table = {}
+    for name in SPLITS:
+        rows = [r for r in result["rows"] if name == "all" or r["split"] == name]
+        entry = {"n": len(rows)}
+        for m in ("recall", "rr"):
+            diffs = [r[m] - by_question[r["question"]][m] for r in rows]
+            entry[m], entry[f"{m}_ci"] = _mean(diffs), bootstrap_ci(diffs)
+        table[name] = entry
+    return {"retriever": _label(result), "baseline": _label(baseline), "k": result["k"],
+            "splits": table}
 
 
 def main() -> None:
@@ -268,11 +367,23 @@ def main() -> None:
     parser.add_argument("-k", type=positive_int, default=4)
     parser.add_argument("--index-dir", type=Path, default=None)
     parser.add_argument("--retriever", choices=RETRIEVERS, default="dense")
+    parser.add_argument(
+        "--fusion-depth", type=positive_int, default=None,
+        help="hybrid only: candidates per list to fuse (default: k)",
+    )
+    parser.add_argument(
+        "--compare", choices=RETRIEVERS, default=None, metavar="RETRIEVER",
+        help="also print the paired difference to this retriever (default settings)",
+    )
     parser.add_argument("-v", "--verbose", action="store_true", help="print every question")
     args = parser.parse_args()
     try:
         result = run_eval(
-            Path(args.questions), args.k, index_dir=args.index_dir, retriever=args.retriever
+            Path(args.questions), args.k, index_dir=args.index_dir, retriever=args.retriever,
+            fusion_depth=args.fusion_depth,
+        )
+        baseline = args.compare and run_eval(
+            Path(args.questions), args.k, index_dir=args.index_dir, retriever=args.compare
         )
     except RagKbError as exc:
         sys.exit(f"error: {exc}")
@@ -287,6 +398,19 @@ def main() -> None:
             )
         print()
     print(format_report(result))
+    if baseline:
+        print()
+        print(format_comparison(compare(result, baseline)))
+
+
+def _label(result: dict) -> str:
+    if result["fusion_depth"] is None:
+        return result["retriever"]
+    return f"{result['retriever']} (fusion depth {result['fusion_depth']})"
+
+
+def _ci(interval: tuple[float, float], sign: str = "") -> str:
+    return f"[{interval[0]:{sign}.2f}, {interval[1]:{sign}.2f}]"
 
 
 def _tags(row: dict) -> str:
@@ -297,21 +421,43 @@ def format_report(result: dict) -> str:
     """The summary printed by the CLI (also quoted verbatim in eval/README.md)."""
     k = result["k"]
     lines = [
-        f"retriever={result['retriever']}, k={k}: {result['n']} questions "
+        f"retriever={_label(result)}, k={k}: {result['n']} questions "
         f"({result['n_cross_lingual']} cross-lingual, "
         f"{result['n_multi_chunk']} with passages in different chunks), "
-        f"{result['n_chunks']} chunks from {result['n_documents']} documents"
+        f"{result['n_chunks']} chunks from {result['n_documents']} documents",
+        f"{'subset':<27}{'n':>4}  {'Recall@' + str(k) + ' [95% CI]':<18}"
+        f"  {'MRR@' + str(k) + ' [95% CI]':<18}  random R / MRR",
     ]
-    for table in (result["summary"], result["pairs"]):
-        lines.append(f"{'subset':<27}{'n':>4}  {'Recall@' + str(k):>15}  {'MRR@' + str(k):>15}")
-        for name, s in table.items():
-            lines.append(
-                f"{name:<27}{s['n']:>4}  "
-                f"{s['recall']:.3f} (rnd {s['random_recall']:.3f})  "
-                f"{s['rr']:.3f} (rnd {s['random_rr']:.3f})"
-            )
-        lines.append("")
-    return "\n".join(lines).rstrip()
+    for name, s in result["summary"].items():
+        lines.append(
+            f"{name:<27}{s['n']:>4}  "
+            f"{s['recall']:.3f} {_ci(s['recall_ci'])}  {s['rr']:.3f} {_ci(s['rr_ci'])}  "
+            f"{s['random_recall']:.3f} / {s['random_rr']:.3f}"
+        )
+    lines += ["", f"{'language pair':<27}{'n':>4}  {'Recall@' + str(k):>15}  {'MRR@' + str(k):>15}"]
+    for name, s in result["pairs"].items():
+        lines.append(
+            f"{name:<27}{s['n']:>4}  "
+            f"{s['recall']:.3f} (rnd {s['random_recall']:.3f})  "
+            f"{s['rr']:.3f} (rnd {s['random_rr']:.3f})"
+        )
+    return "\n".join(lines)
+
+
+def format_comparison(comparison: dict) -> str:
+    """Paired differences printed by ``--compare``."""
+    k = comparison["k"]
+    lines = [
+        f"{comparison['retriever']} minus {comparison['baseline']}, "
+        "paired over the same questions [95% CI]",
+        f"{'subset':<27}{'n':>4}  {'Recall@' + str(k) + ' diff':<21}  {'MRR@' + str(k) + ' diff'}",
+    ]
+    for name, s in comparison["splits"].items():
+        lines.append(
+            f"{name:<27}{s['n']:>4}  {s['recall']:+.3f} {_ci(s['recall_ci'], '+')}  "
+            f"{s['rr']:+.3f} {_ci(s['rr_ci'], '+')}"
+        )
+    return "\n".join(lines)
 
 
 if __name__ == "__main__":

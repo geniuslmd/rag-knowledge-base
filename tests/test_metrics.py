@@ -4,9 +4,14 @@ from itertools import permutations
 import pytest
 
 from rag_kb import ingest
+from rag_kb.errors import EvalDataError
 from rag_kb.evaluate import (
     SPLITS,
+    bootstrap_ci,
+    clopper_pearson,
+    compare,
     detect_language,
+    interval,
     is_glossed,
     random_recall,
     random_reciprocal_rank,
@@ -46,6 +51,49 @@ def test_random_baselines_match_brute_force(relevant):
     assert random_reciprocal_rank(n, k, len(union)) == pytest.approx(exact_rr)
 
 
+def test_bootstrap_ci_brackets_the_mean_and_is_reproducible():
+    values = [0.0] * 10 + [1.0] * 10
+    low, high = bootstrap_ci(values)
+    # Normal approximation for a proportion of 0.5 with n=20: 0.5 +- 0.22.
+    assert 0.24 < low < 0.33 and 0.67 < high < 0.76
+    assert bootstrap_ci(values) == (low, high)
+    assert bootstrap_ci([0.25] * 7) == (0.25, 0.25)
+    assert bootstrap_ci([]) == (0.0, 0.0)
+
+
+def test_clopper_pearson_matches_closed_forms():
+    # 0 of n: the upper bound solves (1 - p)^n = 0.025; n of n mirrors it.
+    assert clopper_pearson(0, 10) == pytest.approx((0.0, 1 - 0.025 ** (1 / 10)))
+    assert clopper_pearson(27, 27) == pytest.approx((0.025 ** (1 / 27), 1.0))
+    # 5 of 10, from beta quantiles (scipy.stats.beta.ppf(0.025, 5, 6)).
+    assert clopper_pearson(5, 10) == pytest.approx((0.187086, 0.812914), abs=1e-6)
+
+
+def test_interval_is_exact_for_hit_or_miss_scores_and_bootstrap_otherwise():
+    assert interval([0.0] * 10) == clopper_pearson(0, 10)  # not a zero-width [0, 0]
+    assert interval([1.0, 0.0, 1.0]) == clopper_pearson(2, 3)
+    assert interval([0.5, 1.0, 0.0]) == bootstrap_ci([0.5, 1.0, 0.0])
+
+
+def _row(question, split, recall, rr):
+    return {"question": question, "split": split, "recall": recall, "rr": rr}
+
+
+def test_compare_gives_paired_differences_per_split():
+    base = {"retriever": "dense", "fusion_depth": None, "k": 4, "rows": [
+        _row("a", "same-language", 1.0, 1.0), _row("b", "cross-lingual clean", 1.0, 0.5),
+    ]}
+    other = {"retriever": "bm25", "fusion_depth": None, "k": 4, "rows": [
+        _row("b", "cross-lingual clean", 0.0, 0.0), _row("a", "same-language", 1.0, 1.0),
+    ]}
+    table = compare(other, base)["splits"]
+    assert table["all"]["recall"] == -0.5 and table["all"]["rr"] == -0.25
+    assert table["cross-lingual clean"]["recall_ci"] == (-1.0, -1.0)
+    assert table["same-language"]["rr"] == 0.0
+    with pytest.raises(EvalDataError, match="same questions"):
+        compare(other, {**base, "rows": base["rows"][:1]})
+
+
 @pytest.mark.parametrize(
     ("text", "lang"),
     [
@@ -82,6 +130,7 @@ def test_run_eval_reports_random_baseline_and_cross_lingual_count(
     assert first["retrieved"] == ["trains.md#1"] and first["recall"] == 1.0
     assert first["random_recall"] == pytest.approx(0.5)
     assert result["summary"]["cross-lingual clean"]["n"] == 1
+    assert result["summary"]["all"]["recall_ci"][0] <= result["summary"]["all"]["recall"]
     assert result["pairs"]["ja->en"]["n"] == 1
 
 
