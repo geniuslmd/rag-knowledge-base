@@ -57,8 +57,20 @@ def test_bm25_matches_the_formula():
     assert bm.score("cat")[1:] == [0.0, 0.0]
 
 
+def test_english_stopwords_are_not_searched_for():
+    bm = BM25(["a", "b", "c"], ["The cat sat.", "What a dog.", "Fish swim in the sea."])
+    assert bm.search("What is the", 5) == []
+    assert bm.search("What is the cat?", 5) == ["a"]
+
+
+def test_terms_in_more_than_half_of_the_chunks_are_not_searched_for():
+    texts = ["cats purr", "cats nap", "dogs bark"]
+    assert BM25(["a", "b", "c"], texts).search("cats", 5) == []  # 2 of 3 chunks
+    assert BM25(["a", "b", "c", "d"], [*texts, "fish"]).search("cats", 5) == ["a", "b"]  # 2 of 4
+
+
 def test_bm25_search_returns_only_matches_with_ties_by_id():
-    bm = BM25(["b", "a", "c"], ["same words", "same words", "other"])
+    bm = BM25(["b", "a", "c", "d", "e"], ["same words", "same words", "other", "x", "y"])
     assert bm.search("words", 5) == ["a", "b"]
     assert bm.search("absent", 5) == []
 

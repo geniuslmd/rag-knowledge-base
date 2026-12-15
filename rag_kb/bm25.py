@@ -61,9 +61,20 @@ class BM25:
         n = len(self.docs)
         # Non-negative IDF variant (as in Lucene).
         self.idf = {t: math.log(1 + (n - f + 0.5) / (f + 0.5)) for t, f in df.items()}
+        # Terms that are not searched for (see docs/design.md, decided before
+        # the evaluation was re-run): English stopwords, and terms in more than
+        # half of the chunks, where the classic Robertson-Sparck Jones IDF is
+        # not positive. With a single chunk that is every term.
+        from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS
+
+        self.ignored = ENGLISH_STOP_WORDS | {t for t, f in df.items() if f > n / 2}
+
+    def query_terms(self, query: str) -> set[str]:
+        """The query's tokens that are indexed and carry weight."""
+        return set(tokenize(query, query=True)) & self.idf.keys() - self.ignored
 
     def score(self, query: str) -> list[float]:
-        terms = set(tokenize(query, query=True)) & self.idf.keys()
+        terms = self.query_terms(query)
         scores = []
         for doc, length in zip(self.docs, self.lengths, strict=True):
             norm = self.k1 * (1 - self.b + self.b * length / self.avg_length)
