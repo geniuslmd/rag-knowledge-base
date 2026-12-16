@@ -132,7 +132,11 @@ python -m rag_kb.query "What is RAG?" --mode llm
 - LLM モードの実モデルでの確認は、2026-12-16 にコミット cefa32e で
   ローカルの Ollama + `qwen2.5:3b-instruct` に3問（英・中・日）を通し、
   出典付きの回答が返ることを確認しました（出力は
-  `eval/live_llm_check_2026-12-16.txt`）。それ以前は 2026-12-07 に旧版
+  `eval/live_llm_check_2026-12-16.txt`）。引用の警告は出ませんでしたが、
+  中国語の回答には誤りが2つありました。チェックポインターの説明は [2] と
+  [3] にあるのに [1] と示し、一部が重なるだけの [2] と [3] を「内容が完全に
+  一致する」と書いています。引用検査が見るのは番号の有無と範囲だけで、
+  その番号の本文が回答を裏づけるかは確かめません。それ以前は 2026-12-07 に旧版
   （コミット 523822d）での確認のみでした。
   `python scripts/live_llm_check.py` で任意の OpenAI 互換エンドポイントに対して
   再実行できます。
@@ -189,6 +193,9 @@ that is not a previous rag_kb index. The LLM mode wraps passages in
 `<doc>` tags, declares them data rather than instructions, and checks the
 answer's `[n]` citations; it was run against a real model (Ollama,
 `qwen2.5:3b-instruct`) on 2026-12-16 at commit cefa32e (three questions,
-EN/ZH/JA, output in `eval/live_llm_check_2026-12-16.txt`), and
-`scripts/live_llm_check.py` re-runs that check. Details of the
+EN/ZH/JA, output in `eval/live_llm_check_2026-12-16.txt`). No citation
+warning was raised, yet the Chinese answer cites [1] for content found in
+[2] and [3]: the check covers citation numbers, not whether the cited
+passage supports the answer.
+`scripts/live_llm_check.py` re-runs the live check. Details of the
 evaluation are in `eval/README.md`.
