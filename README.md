@@ -129,9 +129,11 @@ python -m rag_kb.query "What is RAG?" --mode llm
 
 ## 既知の制限
 
-- LLM モードの実モデルでの確認は、2026-12-07 に旧版（コミット 523822d）で
-  ローカルの Ollama + `qwen2.5:3b-instruct` に3問を通しただけです。現在の
-  プロンプトと引用検査はフェイクの LLM を使ったテストでのみ確認しています。
+- LLM モードの実モデルでの確認は、2026-12-16 にコミット cefa32e で
+  ローカルの Ollama + `qwen2.5:3b-instruct` に3問（英・中・日）を通し、
+  出典付きの回答が返ることを確認しました（出力は
+  `eval/live_llm_check_2026-12-16.txt`）。それ以前は 2026-12-07 に旧版
+  （コミット 523822d）での確認のみでした。
   `python scripts/live_llm_check.py` で任意の OpenAI 互換エンドポイントに対して
   再実行できます。
 - 索引の差し替えは2回のリネームで、2回目が失敗したら元に戻します（単一の
@@ -185,7 +187,8 @@ tokenizer are pinned to a Hugging Face commit recorded in the index. The
 index is rebuilt in a temporary directory and never replaces a directory
 that is not a previous rag_kb index. The LLM mode wraps passages in
 `<doc>` tags, declares them data rather than instructions, and checks the
-answer's `[n]` citations; it was last run against a real model (Ollama,
-`qwen2.5:3b-instruct`) on 2026-12-07 with the earlier version 523822d,
-and `scripts/live_llm_check.py` re-runs that check. Details of the
+answer's `[n]` citations; it was run against a real model (Ollama,
+`qwen2.5:3b-instruct`) on 2026-12-16 at commit cefa32e (three questions,
+EN/ZH/JA, output in `eval/live_llm_check_2026-12-16.txt`), and
+`scripts/live_llm_check.py` re-runs that check. Details of the
 evaluation are in `eval/README.md`.
