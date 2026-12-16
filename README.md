@@ -1,5 +1,7 @@
 # rag-knowledge-base
 
+[![tests](https://github.com/geniuslmd/rag-knowledge-base/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/geniuslmd/rag-knowledge-base/actions/workflows/tests.yml)
+
 LangChain 1.x と Chroma で作る、最小構成の RAG ナレッジベースです。有料 API
 キーなしで動きます（埋め込みはローカルの多言語モデル、回答は根拠パッセージと
 出典を示す抽出型）。`OPENAI_API_KEY` があれば LLM による回答生成もできます。
